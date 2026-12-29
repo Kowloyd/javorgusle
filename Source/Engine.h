@@ -106,9 +106,9 @@ struct Voice {
         bowed = !isPlucked(art); plPos = plLen = snap = 0; thump = 0; onset = 1; glissLen = 0; still = 1; groupNote = -1;
         if (!bowed) {
             float f = 440*std::pow(2.f, (float(n)-69)/12), per = osr/f;
-            float width = art == Pizzicato ? 0.16f - 0.07f*vel - 0.05f*p.bright : art == SnapPizz ? 0.05f : 0.035f;
+            float width = art == Pizzicato ? 0.22f - 0.08f*vel - 0.06f*p.bright : art == SnapPizz ? 0.05f : 0.035f;
             plLen = std::max(6, int(per*width)); plAmp = art == ColLegno ? 0.5f : art == SnapPizz ? 1.0f : 0.9f;
-            plLen = std::max(6, int(float(plLen)*(1+0.18f*rng.next()))); pluckPos = 2.1f+0.35f*rng.next(); thump = 1;
+            plLen = std::max(6, int(float(plLen)*(1+0.18f*rng.next()))); pluckPos = 2.1f+0.35f*rng.next(); thump = 1; if (art == Pizzicato) onset = 0;
             if (art != Pizzicato) snap = int(sr*(art == SnapPizz ? 0.012f : 0.006f));
         }
     }
@@ -161,9 +161,10 @@ struct Voice {
         if (art == Harmonic) bright -= 0.9f; // touching the node leaves only a few partials
         betaNow = beta; bright -= 0.22f*high;
         float fc = s.damp*std::pow(2.f, (bright-0.5f)*2.2f + (dyn-0.7f)*1.5f);
-        fc = std::clamp(std::max(fc, f*(art == Harmonic ? 1.5f : bowed ? 2.2f : 2.6f+7.0f*std::exp(-t*(art == Pizzicato ? 11.f : 6.f)))), 800.f, sr*0.45f);
+        fc = std::clamp(std::max(fc, f*(art == Harmonic ? 1.5f : bowed ? 2.2f : art == Pizzicato ? 1.7f+4.0f*std::exp(-t*18) : 2.6f+7.0f*std::exp(-t*6))), 800.f, sr*0.45f);
         // quiet bowing radiates mostly the low partials; forte opens the sound up
         float tone = 1000*std::sqrt(s.hill/2500)*std::pow(2.f, dyn*4.1f+(bright-0.5f)*1.5f+vibNow*0.5f);
+        if (art == Pizzicato) tone = s.hill*std::pow(2.f, (bright-0.5f)*1.5f)*(0.32f+(0.35f+0.75f*velocity)*std::exp(-t*26));
         toneK = 1-std::exp(-2*kPi*std::clamp(std::max(tone, f*1.6f), 200.f, sr*0.45f)/sr);
         pole = std::exp(-2*kPi*fc/osr);
         float w = 2*kPi*f/osr, cw = std::cos(w);
@@ -175,6 +176,7 @@ struct Voice {
             t60 = s.pizzDecay*std::pow(2.f, -(pitch-60)/26)*(0.35f+2.17f*p.release); // Release sets how long plucks ring
             if (art == SnapPizz) t60 *= 0.8f;
             if (art == ColLegno) t60 *= 0.3f;
+            if (art == Pizzicato) t60 *= 0.55f+0.55f*(1-std::exp(-t*7)); // quick bloom, then a softer murmur
             if (!held && !sustained) t60 = std::min(t60*0.35f, 0.07f+0.3f*p.release); // finger damps the string
         }
         loss = std::min(0.9995f, std::pow(10.f, -3/(f*std::max(0.03f, t60)))/mag);
@@ -259,15 +261,15 @@ struct Voice {
         }
         if (snap > 0) { --snap; out += rng.next()*0.35f*float(snap)/(sr*0.012f); }
         if (thump > 1e-4f) { // soft flesh-on-string noise that excites the body
-            const float k = std::min(0.5f, spec(inst).hill*3.2f/sr); thumpZ += (rng.next()-thumpZ)*k; thumpY += (thumpZ-thumpY)*k;
-            out += thumpY*thump*(art == Pizzicato ? 1.5f : 0.7f); thump *= 1-(inst >= Cello ? 75.f : 120.f)/sr;
+            const float k = std::min(0.5f, spec(inst).hill*(art == Pizzicato ? 1.5f : 3.2f)/sr); thumpZ += (rng.next()-thumpZ)*k; thumpY += (thumpZ-thumpY)*k;
+            out += thumpY*thump*(art == Pizzicato ? 6.f : 0.7f); thump *= 1-(inst >= Cello ? 75.f : 120.f)/sr;
         }
         onset += (1-onset)*std::min(1.f, 260/(sr*spec(inst).attackMul)); out *= onset;
         dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ;
         if (bowed && isShort(art)) { // low strings speak through their upper partials: lift everything above 260 Hz
             shelfZ += (out-shelfZ)*std::min(1.f, 2*kPi*260/sr); out += 1.4f*(spec(inst).attackMul-1)*(out-shelfZ);
         }
-        out *= ampZ*(bowed ? (isShort(art) ? 0.75f/(1+0.32f*(spec(inst).attackMul-1)) : 1.f) : (inst == Bass ? 1.3f : 1.1f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
+        out *= ampZ*(bowed ? (isShort(art) ? 0.75f/(1+0.32f*(spec(inst).attackMul-1)) : 1.f) : (inst == Bass ? 1.3f : inst == Cello ? 1.3f : 1.6f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
         ++age; ++noteAge; level += (std::abs(out)-level)*0.0008f;
         if (age > int(sr*0.15f) && level < 2e-5f && (!held || isShort(art))) { kill(); }
         return out;
@@ -275,7 +277,7 @@ struct Voice {
 };
 
 struct Body {
-    static constexpr int N = 34; Biquad m[N], hp, hill, warmIn, warmOut; bool warm = false; float trim = 1; float gl[N], gr[N];
+    static constexpr int N = 34; Biquad m[N], hp, hill, warmIn, warmOut; bool warm = false; float trim = 1, drive = 1; float gl[N], gr[N];
     void prepare(int inst, float sr) {
         const Spec& s = spec(inst); Rng r; r.s = 7741u+uint32_t(inst)*977u;
         for (int i = 0; i < N; ++i) {
@@ -296,7 +298,7 @@ struct Body {
     void tick(float x, float amt, float& l, float& r) {
         float h = hp.tick(x), d = 0.35f*h + (warm ? 0.95f : 0.45f)*hill.tick(h); l = r = d*amt+(1-amt)*0.7f*x;
         for (int i = 0; i < N; ++i) { float y = m[i].tick(x)*amt; l += y*gl[i]; r += y*gr[i]; }
-        if (warm) { const float w = warmIn.tick(x), y = warmOut.tick(w+0.6f*std::tanh(2.2f*w)+0.15f*w*w/(1+w*w))*amt*0.4f; l += y; r += y; }
+        if (warm) { const float w = warmIn.tick(x), y = warmOut.tick(w+drive*(0.6f*std::tanh(2.2f*w)+0.15f*w*w/(1+w*w))+(1-drive)*0.8f*w)*amt*0.4f; l += y; r += y; }
         l *= trim; r *= trim;
     }
 };
@@ -370,6 +372,7 @@ public:
             gain += (g-gain)*0.002f; l *= gain; r *= gain;
             // plucks stay dry: a full reverb tail would sound like a string that never stops
             if (bowing || plucked) roomTarget = bowing ? 1.f : 0.22f;
+            if (bowing || plucked) body[Bass].drive += ((bowing ? 1.f : 0.f)-body[Bass].drive)*std::min(1.f, 400/sr);
             room += (roomTarget-room)*std::min(1.f, 250/sr);
             reverb.tick((l+r)*0.5f*room, a, b); l += a*p.reverb*1.3f; r += b*p.reverb*1.3f;
             L[i] = soft(l); R[i] = soft(r);
