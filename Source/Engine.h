@@ -79,7 +79,7 @@ struct Voice {
     float pitch = 60, target = 60, force = 0, speed = 0, dyn = 0, dir = 1;
     float dN = 100, dB = 10, dNt = 100, dBt = 10, pole = 0.5f, loss = 0.99f, lpz = 0;
     float high = 0, vibPhase = 0, drift = 0, level = 0, noiseZ = 0, tremPhase = 0, tremRate = 11, dc = 0, dcx = 0;
-    float ampZ = 0, vibNow = 0, wobble = 0, amp = 0, toneZ = 0, toneK = 1, dip = 0;
+    float betaNow = 0.1f, freq = 220, pushPhase = 0, ampZ = 0, vibNow = 0, wobble = 0, amp = 0, toneZ = 0, toneK = 1, dip = 0;
     int noteAge = 0, age = 0, plLen = 0, plPos = 0, snap = 0; float plAmp = 0;
     uint64_t stamp = 0;
 
@@ -95,7 +95,7 @@ struct Voice {
         if (!active) kill();
         note = n; channel = ch; velocity = vel; art = p.articulation; inst = p.instrument; stamp = st;
         pitch = target = float(n); held = active = true; sustained = false; age = noteAge = 0; warm = false;
-        vibPhase = 0; tremPhase = 0; dir = 1; force = speed = 0; dyn = 0;
+        vibPhase = tremPhase = pushPhase = 0; dir = 1; force = speed = 0; dyn = 0;
         bowed = art < Pizzicato; plPos = plLen = snap = 0;
         if (!bowed) {
             float f = 440*std::pow(2.f, (float(n)-69)/12), per = osr/f;
@@ -117,6 +117,7 @@ struct Voice {
     // called every 16 samples
     void control(const Params& p, float bend, float slide, float modWheel) {
         const Spec& s = spec(inst); const float dt = 16/sr, t = float(noteAge)/sr;
+        static const float low[NumInstruments] = { 55, 48, 36, 28 };
         float gt = 0.008f + 0.16f*p.glide*p.glide*4;
         pitch += (target-pitch)*(1-std::exp(-dt/gt*2.5f));
         drift += (rng.next()*0.9f*p.human-drift)*0.004f;
@@ -127,16 +128,19 @@ struct Voice {
         vibNow = std::sin(2*kPi*vibPhase)*ramp*vd*(0.55f+0.6f*dyn); // louder playing = wider vibrato
         float vib = (vibNow-0.15f*std::abs(vibNow))*(inst == Bass ? 0.30f : inst == Cello ? 0.40f : 0.46f);
         float f = 440*std::pow(2.f, (pitch+bend+vib+drift*0.5f-69)/12);
-        f = std::clamp(f, 20.f, sr*0.12f);
+        if (bowed) { // the bow pulls very high notes slightly sharp; measured correction in cents
+            static const float sharp[NumInstruments] = { 0.75f, 0.75f, 0.3f, 0.1f };
+            f *= std::pow(2.f, -std::max(0.f, pitch-low[inst]-29)*sharp[inst]/1200);
+        }
+        f = freq = std::clamp(f, 20.f, sr*0.12f);
 
         float beta = s.beta*std::pow(2.f, (0.5f-p.position)*1.6f - slide*1.2f), bright = p.bright;
         if (art == Tasto) { beta *= 1.75f; bright -= 0.25f; }
         if (art == Ponticello) { beta *= 0.45f; bright += 0.35f; }
         // high positions: short string, so the bow sits relatively further from the bridge
-        static const float low[NumInstruments] = { 55, 48, 36, 28 };
         high = std::clamp((pitch-low[inst]-9)/24, 0.f, 1.f);
-        beta = std::clamp(beta*(1+0.75f*high), 0.035f+0.135f*high, 0.30f-0.08f*high);
-        bright -= 0.22f*high;
+        beta = std::clamp(beta*(1+0.75f*high), 0.035f+0.135f*high, 0.24f-0.08f*high);
+        betaNow = beta; bright -= 0.22f*high;
         float fc = s.damp*std::pow(2.f, (bright-0.5f)*2.2f + (dyn-0.7f)*1.5f);
         fc = std::clamp(std::max(fc, f*(bowed ? 2.2f : 7.0f)), 800.f, sr*0.45f);
         // quiet bowing radiates mostly the low partials; forte opens the sound up
@@ -200,10 +204,14 @@ struct Voice {
         // slope of the friction curve: heavier bow = wider sticking region
         float fr = std::clamp(p.pressure+(dyn-0.7f)*0.3f, 0.f, 1.f);
         if (art == Ponticello) fr *= 0.6f+0.4f*high;
-        if (art == Tasto) fr = std::min(fr, 0.6f);
         fr = std::max(fr, 0.12f+0.68f*high); // minimum bow force rises with pitch
-        const float slope = 1.5f-0.6f*fr, vb = 0.2f*speed, contact = std::min(1.f, force);
+        // far from the bridge too much force halves the pitch, so ease off there
+        fr = std::clamp(fr-5*std::max(0.f, betaNow-0.14f), 0.f, 1.f);
+        const float slope = 1.5f-0.6f*fr, contact = std::min(1.f, force);
         const float sN = (dNt-dN)/16, sB = (dBt-dB)/16;
+        // a faint once-per-period push keeps the stick-slip cycle on the fundamental
+        pushPhase += freq/sr; if (pushPhase >= 1) pushPhase -= 1;
+        const float vb = 0.2f*speed*(1+0.35f*std::sin(2*kPi*pushPhase));
         float out = 0;
         for (int o = 0; o < 2; ++o) {
             dN += sN*0.5f; dB += sB*0.5f;

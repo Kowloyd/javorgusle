@@ -46,6 +46,6 @@ int main(int, char** a) {
             return v; });
         for (size_t k = 0; k+1 < o.size() && k+1 < dry.size(); k += 2) { float g = level[i], l = o[k]*g*std::cos(pan[i]*kPi/2)*1.3f, r = o[k+1]*g*std::sin(pan[i]*kPi/2)*1.3f; dry[k] += l; dry[k+1] += r; send[k/2] += (l+r)*0.5f; }
     }
-    Reverb room; room.prepare(SR); for (size_t k = 0; k < send.size(); ++k) { float l, r; room.tick(send[k], l, r); dry[2*k] = 0.46f*dry[2*k]+0.36f*l; dry[2*k+1] = 0.46f*dry[2*k+1]+0.36f*r; }
+    Reverb room; room.prepare(SR); for (size_t k = 0; k < send.size(); ++k) { float l, r; room.tick(send[k], l, r); dry[2*k] = 0.44f*dry[2*k]+0.35f*l; dry[2*k+1] = 0.44f*dry[2*k+1]+0.35f*r; }
     add(dry); FILE* f = fopen(a[1],"wb"); fwrite(out.data(),4,out.size(),f); fclose(f);
 }

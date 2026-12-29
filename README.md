@@ -2,11 +2,15 @@
 
 Originalan gudački synth zasnovan na fizičkom modelovanju. Ne koristi semplove.
 
+![Interfejs](docs/interfejs.png)
+
+Zvučni demo: [demo/Javor-demo.mp3](demo/Javor-demo.mp3)
+
 ## Kako do gotovog VST3 (bez programiranja)
 
-1. Napravi nalog na github.com i novi prazan repozitorij.
-2. Otpremi sav sadržaj ovog foldera, uključujući skriveni folder `.github`.
-3. Otvori karticu **Actions**, sačekaj da se "Build Javor" završi i preuzmi `Javor-Windows` ili `Javor-macOS`.
+1. Prijavi se na GitHub i otvori karticu **Actions** u ovom repozitoriju.
+2. Otvori najnoviji uspješan "Build Javor".
+3. Na dnu stranice, pod **Artifacts**, preuzmi `Javor-Windows` ili `Javor-macOS` i raspakuj.
 4. Kopiraj `Javor.vst3`:
    - Windows: `C:\Program Files\Common Files\VST3`
    - macOS: `~/Library/Audio/Plug-Ins/VST3` (za Logic: `Javor.component` u `~/Library/Audio/Plug-Ins/Components`)
@@ -45,6 +49,7 @@ Rezultat je u `build/Javor_artefacts/Release`.
 ## Testovi zvučnog motora
 
     g++ -O2 -std=c++17 Tests/stress.cpp -o stress && ./stress
+    g++ -O3 -std=c++17 Tests/render.cpp -o render && python3 Tests/tuning.py ./render
 
 ## Licenca
 

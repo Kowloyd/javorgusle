@@ -1,6 +1,15 @@
 name: Build Javor
 on: [push, workflow_dispatch]
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy
+      - run: g++ -O2 -std=c++17 Tests/stress.cpp -o stress && ./stress
+      - run: g++ -O3 -std=c++17 Tests/render.cpp -o render && python3 Tests/tuning.py ./render
   build:
     strategy:
       fail-fast: false
