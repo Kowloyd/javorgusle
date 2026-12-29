@@ -36,7 +36,7 @@ inline const Spec& spec(int i) {
         { 9000, 0.55f, 1.50f, 0.115f, 1.0f, 1.0f, 2500, {{{275,14,1.0f},{405,22,.45f},{445,28,1.0f},{545,26,1.1f},{800,18,.6f},{1100,16,.6f}}} },
         { 7200, 0.65f, 2.00f, 0.115f, 1.2f, 1.0f, 1900, {{{222,13,1.0f},{320,20,.45f},{355,26,1.0f},{440,24,1.0f},{650,18,.6f},{900,16,.55f}}} },
         { 5200, 0.90f, 3.20f, 0.110f, 1.6f, 1.0f, 1400, {{{102,12,.9f},{140,18,.5f},{176,24,1.0f},{203,24,.9f},{300,16,.7f},{520,14,.6f}}} },
-        { 3600, 1.30f, 5.00f, 0.105f, 2.2f, 1.0f,  850, {{{62,10,1.0f},{98,16,.9f},{118,20,.9f},{165,16,.7f},{240,14,.7f},{400,12,.6f}}} } };
+        { 3600, 1.30f, 5.00f, 0.105f, 2.2f, 1.0f,  850, {{{60,3.5f,.75f},{95,3.5f,.7f},{130,3.5f,.75f},{185,3.5f,.8f},{260,4,.8f},{390,5,.6f}}} } };
     return s[i];
 }
 
@@ -253,7 +253,7 @@ struct Voice {
             out = lp2.tick(lp1.tick(in));
         }
         if (snap > 0) { --snap; out += rng.next()*0.35f*float(snap)/(sr*0.012f); }
-        dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ*ampZ*(bowed ? 1.f : 1.1f*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
+        dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ*ampZ*(bowed ? 1.f : (inst == Bass ? 1.3f : 1.1f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
         ++age; ++noteAge; level += (std::abs(out)-level)*0.0008f;
         if (age > int(sr*0.15f) && level < 2e-5f && (!held || isShort(art))) { kill(); }
         return out;
@@ -261,7 +261,7 @@ struct Voice {
 };
 
 struct Body {
-    static constexpr int N = 34; Biquad m[N], hp, hill; float gl[N], gr[N];
+    static constexpr int N = 34; Biquad m[N], hp, hill, warmIn, warmOut; bool warm = false; float trim = 1; float gl[N], gr[N];
     void prepare(int inst, float sr) {
         const Spec& s = spec(inst); Rng r; r.s = 7741u+uint32_t(inst)*977u;
         for (int i = 0; i < N; ++i) {
@@ -275,10 +275,15 @@ struct Body {
             m[i].set(2, f, q, sr); m[i].reset(); float pan = 0.3f*r.next(); gl[i] = g*(1-pan); gr[i] = g*(1+pan);
         }
         hp.set(1, s.modes[0][0]*0.62f, 0.7f, sr); hp.reset(); hill.set(2, s.hill, 0.9f, sr); hill.reset();
+        // the big bass box: a broad low-mid layer whose soft saturation fills in the 80-350 Hz harmonics
+        warm = inst == Bass; trim = warm ? 0.48f : 1.f;
+        warmIn.set(2, 105, 0.5f, sr); warmIn.reset(); warmOut.set(2, 190, 0.55f, sr); warmOut.reset();
     }
     void tick(float x, float amt, float& l, float& r) {
-        float h = hp.tick(x), d = 0.35f*h + 0.45f*hill.tick(h); l = r = d*amt+(1-amt)*0.7f*x;
+        float h = hp.tick(x), d = 0.35f*h + (warm ? 0.95f : 0.45f)*hill.tick(h); l = r = d*amt+(1-amt)*0.7f*x;
         for (int i = 0; i < N; ++i) { float y = m[i].tick(x)*amt; l += y*gl[i]; r += y*gr[i]; }
+        if (warm) { const float w = warmIn.tick(x), y = warmOut.tick(w+0.6f*std::tanh(2.2f*w)+0.5f*w*w/(1+w*w))*amt*0.4f; l += y; r += y; }
+        l *= trim; r *= trim;
     }
 };
 
