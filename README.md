@@ -4,7 +4,7 @@ Originalan gudački synth zasnovan na fizičkom modelovanju. Ne koristi semplove
 
 ![Interfejs](docs/interfejs.png)
 
-Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3)
+Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3)
 
 ## Kako do gotovog VST3 (bez programiranja)
 
@@ -38,7 +38,7 @@ Rezultat je u `build/Javor_artefacts/Release`.
 | CC11 | ekspresija |
 | CC74 / MPE slide | položaj gudala |
 | CC64 | sustain |
-| MIDI note 12-23 | izbor artikulacije, redom kao dugmad |
+| MIDI note 12-24 | izbor artikulacije, redom kao dugmad |
 
 - **Legato** uključen: jedan glas, preklopljene note klize. Isključen: do 12 glasova.
 - **Swell**: automatsko bujanje i stišavanje dugih nota. Isključuje se čim pomjeriš CC1.
@@ -46,6 +46,7 @@ Rezultat je u `build/Javor_artefacts/Release`.
 - **MPE**: kanal 1 je glavni, 2-16 su note, a bend je 48 polutonova.
 - **Divisi**: svaki glas akorda svira drugi instrument, najviši violina, najniži kontrabas. Note koje već zvuče zadržavaju svoj instrument.
 - **Fortepiano**: jak početak pa nagli pad. Sa CC1 poslije pada crtaš krešendo.
+- **Glissando**: drži notu i odsviraj sljedeću. Ton ravnomjerno klizi do nje, a trajanje određuje **Gliss time** (0,1 do 6 s). Uz Divisi drži akord i odsviraj sljedeći: svaki instrument klizi do svoje nove note.
 - **Harmonics** (flažoleti): sviraš visinu koja treba da zazvuči.
 - Za potpunu kontrolu nad kvartetom otvori četiri instance, svaku sa svojim instrumentom.
 

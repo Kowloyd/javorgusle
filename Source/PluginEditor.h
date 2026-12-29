@@ -17,12 +17,9 @@ private:
     JavorProcessor& proc;
     juce::LookAndFeel_V4 look;
     Choice instruments, articulations;
-    std::array<Knob, 16> knobs;
+    std::array<Knob, 18> knobs;
     juce::ToggleButton legato { "Legato" }, mpe { "MPE" }, divisi { "Divisi" };
-    juce::Slider bend;
-    juce::Label bendLabel;
     std::unique_ptr<APVTS::ButtonAttachment> legatoLink, mpeLink, divisiLink;
-    std::unique_ptr<APVTS::SliderAttachment> bendLink;
     juce::MidiKeyboardComponent keys;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JavorEditor)
 };

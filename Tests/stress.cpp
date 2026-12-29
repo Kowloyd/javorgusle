@@ -15,7 +15,7 @@ int main() {
         for (int i = 0; i < 6000; ++i) {
             if (rand()%60 == 0) { e.setInstrument(rand()%4); e.setDivisi(rand()&1); }
             if (rand()%8 == 0) { auto& p = e.p; p.articulation = rand()%NumArticulations; p.dynamics = u(); p.pressure = u(); p.position = u(); p.attack = u(); p.release = u();
-                p.bright = u(); p.noise = u(); p.vibDepth = u(); p.vibRate = 3+5*u(); p.reverb = u(); p.body = u(); p.legato = rand()&1; p.mpe = rand()&1; }
+                p.bright = u(); p.glissTime = 3*u(); p.noise = u(); p.vibDepth = u(); p.vibRate = 3+5*u(); p.reverb = u(); p.body = u(); p.legato = rand()&1; p.mpe = rand()&1; }
             for (int k = rand()%4; k--;) { int ch = rand()%4, t = rand()%7;
                 if (t < 3) send(e, 0x90|ch, rand()%128, rand()%128); else if (t < 5) send(e, 0x80|ch, rand()%128, 0);
                 else if (t == 5) send(e, 0xE0|ch, rand()%128, rand()%128); else send(e, 0xB0|ch, (int[]){1,11,74,64,21}[rand()%5], rand()%128); }
@@ -42,6 +42,20 @@ int main() {
       for (int i = 0; i < 20; ++i) d.render(L,R,512);
       send(d,0x80,62,0); send(d,0x90,64,100); d.render(L,R,512);
       check(d.instrumentFor(64) == Viola && d.instrumentFor(74) == Violin, "divisi: moving inner voice stays with the viola"); }
+    { auto run = [&](Engine& g, float secs) { for (int i = 0; i < int(secs*48000/480); ++i) g.render(L,R,480); };
+      Engine g; g.p.articulation = Glissando; g.p.glissTime = 2; g.p.vibDepth = 0; g.prepare(48000); send(g,0x90,60,100); run(g,0.5f); send(g,0x90,72,100);
+      run(g,0.5f); const float a = g.pitchFor(Violin); run(g,0.5f); const float b = g.pitchFor(Violin); run(g,0.5f); const float c = g.pitchFor(Violin); run(g,0.6f);
+      check(std::abs(a-63) < 0.4f && std::abs(b-66) < 0.2f && std::abs(c-69) < 0.4f && g.pitchFor(Violin) == 72, "glissando: even speed and exact time"); check(g.activeVoices() == 1, "glissando: one string");
+      for (int gap : { 0, 480 }) { Engine d; d.p.divisi = true; d.p.articulation = Glissando; d.p.glissTime = 1; d.prepare(48000);
+          const int x[4] = { 74,65,57,38 }, y[4] = { 81,72,53,43 }; for (int n : x) send(d,0x90,n,100); run(d,0.5f);
+          for (int k : { 2, 0, 3, 1 }) { send(d,0x90,y[k],100); if (gap) d.render(L,R,gap); }
+          for (int n : x) send(d,0x80,n,0);
+          run(d,1.4f);
+          check(d.pitchFor(Violin) == 81 && d.pitchFor(Viola) == 72 && d.pitchFor(Cello) == 53 && d.pitchFor(Bass) == 43 && d.activeVoices() == 4, gap ? "divisi glissando: rolled target chord" : "divisi glissando: every player reaches its note");
+          for (int n : y) send(d,0x80,n,0);
+          run(d,8); check(d.activeVoices() == 0, "divisi glissando: no hanging notes"); }
+      Engine d; d.p.divisi = true; d.p.articulation = Glissando; d.prepare(48000); for (int n : { 74,62,53,38 }) send(d,0x90,n,100); run(d,0.5f); send(d,0x90,79,100); run(d,1.3f);
+      check(d.pitchFor(Violin) == 79 && d.pitchFor(Viola) == 62 && d.pitchFor(Bass) == 38, "divisi glissando: single voice slides, others hold"); }
     for (int voices : { 1, 12 }) { Engine e; e.p.legato = false; e.prepare(48000); for (int i = 0; i < voices; ++i) send(e,0x90,55+i*2,100);
         auto t = std::chrono::steady_clock::now(); for (int i = 0; i < 48000*10/512; ++i) e.render(L,R,512);
         printf("CPU %2d voices: %.1f%% of one core\n", voices, 10*std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count()); }

@@ -10,16 +10,16 @@ namespace javor {
 constexpr float kPi = 3.14159265358979f;
 enum Instrument { Violin, Viola, Cello, Bass, NumInstruments };
 enum Articulation { Arco, Tasto, Ponticello, Tremolo, Martele, Staccato, Spiccato,
-                    Pizzicato, SnapPizz, ColLegno, Harmonic, FortePiano, NumArticulations };
+                    Pizzicato, SnapPizz, ColLegno, Harmonic, FortePiano, Glissando, NumArticulations };
 inline bool isPlucked(int a) { return a >= Pizzicato && a <= ColLegno; }
 inline bool isShort(int a) { return a >= Martele && a <= ColLegno; }
 constexpr float kLow[NumInstruments] = { 55, 48, 36, 28 }; // lowest open string
-constexpr int kFirstKeyswitch = 12; // MIDI notes 12..23 select articulations
+constexpr int kFirstKeyswitch = 12; // MIDI notes 12..24 select articulations
 
 struct Params {
     int instrument = Violin, articulation = Arco;
     float dynamics = 0.7f, swell = 0.5f, human = 0.5f, pressure = 0.5f, position = 0.5f, attack = 0.25f, release = 0.3f;
-    float vibRate = 5.6f, vibDepth = 0.5f, vibDelay = 0.18f, glide = 0.15f;
+    float vibRate = 5.6f, vibDepth = 0.5f, vibDelay = 0.18f, glide = 0.15f, glissTime = 1.0f;
     float bright = 0.5f, noise = 0.3f, body = 0.8f, reverb = 0.25f, gainDb = 0.0f;
     bool legato = true, mpe = false;
     bool divisi = false; // spread chords over violin, viola, cello and bass
@@ -83,6 +83,8 @@ struct Voice {
     float pitch = 60, target = 60, force = 0, speed = 0, dyn = 0, dir = 1;
     float dN = 100, dB = 10, dNt = 100, dBt = 10, pole = 0.5f, loss = 0.99f, lpz = 0;
     float high = 0, vibPhase = 0, drift = 0, level = 0, noiseZ = 0, tremPhase = 0, tremRate = 11, dc = 0, dcx = 0;
+    float glissFrom = 60, glissPos = 0, glissLen = 0, still = 1;  // steady slide, seconds
+    float groupFrom = 60; int groupNote = -1; bool groupReleased = false; // chord slide bookkeeping
     float betaNow = 0.1f, freq = 220, pushPhase = 0, ampZ = 0, vibNow = 0, wobble = 0, amp = 0, toneZ = 0, toneK = 1, dip = 0;
     int noteAge = 0, age = 0, plLen = 0, plPos = 0, snap = 0; float plAmp = 0;
     uint64_t stamp = 0;
@@ -100,7 +102,7 @@ struct Voice {
         note = n; channel = ch; velocity = vel; art = p.articulation; inst = instrument; stamp = st;
         pitch = target = float(n); held = active = true; sustained = false; age = noteAge = 0; warm = false;
         vibPhase = tremPhase = pushPhase = 0; dir = 1; force = speed = 0; dyn = 0;
-        bowed = !isPlucked(art); plPos = plLen = snap = 0;
+        bowed = !isPlucked(art); plPos = plLen = snap = 0; glissLen = 0; still = 1; groupNote = -1;
         if (!bowed) {
             float f = 440*std::pow(2.f, (float(n)-69)/12), per = osr/f;
             float width = art == Pizzicato ? 0.16f - 0.07f*vel - 0.05f*p.bright : art == SnapPizz ? 0.05f : 0.035f;
@@ -118,17 +120,26 @@ struct Voice {
         for (int d = 1; d < int(dN)+4; ++d) neck.b[size_t((neck.w-d) & neck.mask)] = -saw(-dB-float(d));
     }
 
+    void slideTo(int n, float from, float seconds) {
+        target = float(n); note = n; glissFrom = from; glissPos = 0; glissLen = std::abs(target-from) < 0.01f ? 0.f : std::max(0.03f, seconds);
+    }
+
     // called every 16 samples
     void control(const Params& p, float bend, float slide, float modWheel) {
         const Spec& s = spec(inst); const float dt = 16/sr, t = float(noteAge)/sr;
         float gt = 0.008f + 0.16f*p.glide*p.glide*4;
-        pitch += (target-pitch)*(1-std::exp(-dt/gt*2.5f));
+        if (glissLen > 0) { // even speed in semitones, with only the very ends rounded off
+            glissPos += dt; const float u = std::min(1.f, glissPos/glissLen);
+            pitch = glissFrom+(target-glissFrom)*(u-0.08f*std::sin(2*kPi*u)/(2*kPi)*2);
+            if (u >= 1) { pitch = target; glissLen = 0; }
+        } else pitch += (target-pitch)*(1-std::exp(-dt/gt*2.5f));
+        still += ((glissLen > 0 ? 0.12f : 1.f)-still)*std::min(1.f, dt*7); // no vibrato while sliding
         drift += (rng.next()*0.9f*p.human-drift)*0.004f;
         wobble += (rng.next()*7.0f*p.human-wobble)*0.004f;
         float vd = bowed ? std::min(1.f, p.vibDepth+modWheel)*(art == Harmonic ? 0.3f : 1.f) : p.vibDepth*0.5f;
         float ramp = std::clamp((t-p.vibDelay)/0.4f, noteAge < age ? 0.35f : 0.f, 1.f); // slurred notes keep some vibrato
         vibPhase += dt*p.vibRate*(0.92f+0.14f*dyn+drift); if (vibPhase > 1) vibPhase -= 1;
-        vibNow = std::sin(2*kPi*vibPhase)*ramp*vd*(0.55f+0.6f*dyn); // louder playing = wider vibrato
+        vibNow = std::sin(2*kPi*vibPhase)*ramp*still*vd*(0.55f+0.6f*dyn); // louder playing = wider vibrato
         float vib = (vibNow-0.15f*std::abs(vibNow))*(inst == Bass ? 0.30f : inst == Cello ? 0.40f : 0.46f);
         float f = 440*std::pow(2.f, (pitch+bend+vib+drift*0.5f-69)/12);
         if (bowed) { // the bow pulls very high notes slightly sharp; measured correction in cents
@@ -323,7 +334,7 @@ public:
         static const float pan[NumInstruments] = { -0.42f, -0.14f, 0.16f, 0.38f };
         const float g = std::pow(10.f, p.gainDb/20)*1.35f*(p.divisi ? 0.62f : 1.f); if (gain < 0) gain = g;
         for (int i = 0; i < n; ++i) {
-            bool ctl = (phase++ & 15) == 0; float bus[NumInstruments] {};
+            ++now; bool ctl = (phase++ & 15) == 0; float bus[NumInstruments] {};
             for (auto& q : v) if (q.active) {
                 int c = q.channel; bool member = p.mpe && c > 0;
                 if (ctl || !q.warm) q.control(p, bend[c]*(p.mpe ? (member ? 48.f : 2.f) : p.bendRange) + (member ? bend[0]*2 : 0.f),
@@ -342,13 +353,15 @@ public:
         }
     }
     int instrumentFor(int note) const { for (auto& q : v) if (q.active && q.held && q.note == note) return q.inst; return -1; }
+    float pitchFor(int instrument) const { for (auto& q : v) if (q.active && q.held && q.inst == instrument) return q.pitch; return -1; }
     int activeVoices() const { int n = 0; for (auto& q : v) n += q.active; return n; }
-    void allOff(bool now) { held.clear(); for (auto& q : v) { q.held = q.sustained = false; if (now) q.kill(); } }
+    void allOff(bool cut) { held.clear(); groupSize = 0; for (auto& q : v) { q.held = q.sustained = false; if (cut) q.kill(); } }
 private:
     struct Key { int ch, note; };
     struct Stack { Key k[32]; int n = 0; void clear() { n = 0; }
         void remove(int ch, int note) { int j = 0; for (int i = 0; i < n; ++i) if (k[i].ch != ch || k[i].note != note) k[j++] = k[i]; n = j; }
         void push(int ch, int note) { remove(ch, note); if (n == 32) { for (int i = 1; i < 32; ++i) k[i-1] = k[i]; --n; } k[n++] = { ch, note }; } } held;
+    Key group[kVoices] {}; int groupSize = 0; uint64_t groupStart = 0, now = 0; // chord slide in progress
     std::array<Voice, kVoices> v; Body body[NumInstruments]; Reverb reverb;
     float bend[16] {}, press[16] {}, slide[16] {}, mod[16] {}, expr[16] {}, wheel[16] {}; bool sus[16] {};
     int tail[NumInstruments] {}; float sr = 48000, gain = -1; uint64_t clock = 0; uint32_t phase = 0;
@@ -361,15 +374,48 @@ private:
         held.push(ch, note);
         if (mono()) {
             for (auto& q : v) if (q.active && q.held && q.bowed && q.art == p.articulation) {
+                if (p.articulation == Glissando) { q.slideTo(note, q.pitch, p.glissTime); q.channel = ch; q.velocity = 0.5f*(q.velocity+vel); return; }
                 q.target = float(note); q.note = note; q.channel = ch; q.velocity = 0.4f*q.velocity+0.6f*vel; q.noteAge = 0; q.dip = 0.35f; return; }
             for (auto& q : v) q.held = q.sustained = false;
         }
+        if (p.divisi && p.articulation == Glissando && chordSlide(ch, note)) return;
         Voice* best = nullptr;
         for (auto& q : v) if (q.active && q.note == note && q.channel == ch) best = &q;
         if (!best) for (auto& q : v) if (!q.active) { best = &q; break; }
         if (!best) for (auto& q : v) if (!best || (q.held < best->held) || (q.held == best->held && q.stamp < best->stamp)) best = &q;
         best->start(note, ch, vel, p, ++clock, p.instrument);
         if (p.divisi) assign();
+    }
+    // Divisi glissando: a new chord struck while the old one is held makes every player slide to its
+    // own new note. Notes within 60 ms belong to the same chord, so targets are re-matched as they arrive.
+    bool chordSlide(int ch, int note) {
+        if (groupSize == 0 || float(now-groupStart) > 0.06f*sr) {
+            groupSize = 0; groupStart = now; int members = 0;
+            for (auto& q : v) {
+                const bool in = q.active && q.held && q.art == Glissando && float(q.age) >= 0.035f*sr;
+                q.groupNote = in ? q.note : -1; q.groupFrom = q.pitch; q.groupReleased = false; members += in;
+            }
+            if (members == 0) return false;
+        }
+        Voice* m[kVoices]; int nm = 0; for (auto& q : v) if (q.active && q.held && q.groupNote >= 0) m[nm++] = &q;
+        if (groupSize >= nm) return false; // more notes than players: the extra one starts normally
+        group[groupSize++] = { ch, note };
+        for (int i = 1; i < nm; ++i) for (int j = i; j > 0 && m[j]->groupFrom > m[j-1]->groupFrom; --j) std::swap(m[j], m[j-1]);
+        for (int i = groupSize-1; i > 0 && group[i].note > group[i-1].note; --i) std::swap(group[i], group[i-1]);
+        // cheapest matching that keeps the voices in order (no crossing)
+        float cost[kVoices+1][kVoices+1]; bool take[kVoices+1][kVoices+1] {};
+        for (int i = 0; i <= nm; ++i) for (int j = 0; j <= groupSize; ++j) {
+            if (j == 0) { cost[i][j] = 0; continue; }
+            if (i < j) { cost[i][j] = 1e9f; continue; }
+            const float with = cost[i-1][j-1]+std::abs(m[i-1]->groupFrom-float(group[j-1].note)), skip = cost[i-1][j];
+            take[i][j] = with <= skip; cost[i][j] = std::min(with, skip);
+        }
+        for (int i = nm, j = groupSize; i > 0; --i) {
+            Voice& q = *m[i-1];
+            if (j > 0 && take[i][j]) { --j; if (q.note != group[j].note || q.glissLen <= 0) q.slideTo(group[j].note, q.pitch, p.glissTime); q.channel = group[j].ch; }
+            else { if (q.note != q.groupNote) q.slideTo(q.groupNote, q.pitch, 0.05f); if (q.groupReleased) q.held = false; }
+        }
+        return true;
     }
     // Divisi: choose who plays what. Notes struck within 35 ms count as one chord and may still
     // change hands; anything already sounding keeps its player.
@@ -399,8 +445,11 @@ private:
     }
     void noteOff(int ch, int note) {
         held.remove(ch, note);
+        for (auto& q : v) if (q.groupNote == note) q.groupReleased = true;
+        for (int i = 0; i < groupSize; ++i) if (group[i].note == note) { groupSize = 0; break; }
         for (auto& q : v) if (q.active && q.held && q.note == note && q.channel == ch) {
-            if (mono() && q.bowed && held.n > 0) { auto k = held.k[held.n-1]; q.note = k.note; q.channel = k.ch; q.target = float(k.note); q.noteAge = 0; q.dip = 0.35f; return; }
+            if (mono() && q.bowed && held.n > 0) { auto k = held.k[held.n-1]; if (q.art == Glissando) { q.slideTo(k.note, q.pitch, p.glissTime); q.channel = k.ch; return; }
+                q.note = k.note; q.channel = k.ch; q.target = float(k.note); q.noteAge = 0; q.dip = 0.35f; return; }
             q.held = false; q.sustained = sus[ch] || (p.mpe && sus[0]);
         }
     }

@@ -13,13 +13,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout JavorProcessor::layout() {
             AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return String(v, 2); }))); };
     l.add(std::make_unique<AudioParameterChoice>(ParameterID { "instrument", 1 }, "Instrument", StringArray { "Violin", "Viola", "Cello", "Double Bass" }, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID { "articulation", 1 }, "Articulation",
-        StringArray { "Arco", "Sul tasto", "Sul ponticello", "Tremolo", "Martele", "Staccato", "Spiccato", "Pizzicato", "Snap pizz", "Col legno", "Harmonics", "Fortepiano" }, 0));
+        StringArray { "Arco", "Sul tasto", "Sul ponticello", "Tremolo", "Martele", "Staccato", "Spiccato", "Pizzicato", "Snap pizz", "Col legno", "Harmonics", "Fortepiano", "Glissando" }, 0));
     add("dynamics", "Dynamic range", 0, 1, 0.7f); add("swell", "Swell", 0, 1, 0.5f); add("human", "Humanise", 0, 1, 0.5f);   add("pressure", "Bow pressure", 0, 1, 0.5f);
     add("position", "Bow position", 0, 1, 0.5f); add("attack", "Attack", 0, 1, 0.25f);
     add("release", "Release", 0, 1, 0.3f);     add("glide", "Glide", 0, 1, 0.15f);
     add("vibRate", "Vibrato rate", 3, 8, 5.6f); add("vibDepth", "Vibrato depth", 0, 1, 0.5f);
     add("vibDelay", "Vibrato delay", 0, 1.5f, 0.18f); add("bright", "Brightness", 0, 1, 0.5f);
     add("noise", "Bow noise", 0, 1, 0.3f);     add("body", "Body", 0, 1, 0.8f);
+    l.add(std::make_unique<AudioParameterFloat>(ParameterID { "glissTime", 1 }, "Glissando time", NormalisableRange<float>(0.1f, 6.0f, 0.0f, 0.5f), 1.0f,
+        AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return String(v, 2) + " s"; })));
     add("reverb", "Reverb", 0, 1, 0.25f);      add("gain", "Output (dB)", -24, 12, 0);
     l.add(std::make_unique<AudioParameterBool>(ParameterID { "legato", 1 }, "Legato", true));
     l.add(std::make_unique<AudioParameterBool>(ParameterID { "divisi", 1 }, "Divisi", false));
@@ -42,7 +44,7 @@ void JavorProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuf
     const int art = int(value("articulation"));
     if (art != lastArticulation) { p.articulation = art; lastArticulation = art; }
     p.dynamics = value("dynamics"); p.swell = value("swell"); p.human = value("human"); p.pressure = value("pressure"); p.position = value("position");
-    p.attack = value("attack");     p.release = value("release");   p.glide = value("glide");
+    p.attack = value("attack");     p.release = value("release");   p.glide = value("glide"); p.glissTime = value("glissTime");
     p.vibRate = value("vibRate");   p.vibDepth = value("vibDepth"); p.vibDelay = value("vibDelay");
     p.bright = value("bright");     p.noise = value("noise");       p.body = value("body");
     p.reverb = value("reverb");     p.gainDb = value("gain");       p.bendRange = value("bend");
