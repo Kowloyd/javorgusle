@@ -3,3 +3,4 @@ build/
 /stress
 /render
 .DS_Store
+__pycache__/
