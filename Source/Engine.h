@@ -83,7 +83,7 @@ struct Voice {
     float pitch = 60, target = 60, force = 0, speed = 0, dyn = 0, dir = 1;
     float dN = 100, dB = 10, dNt = 100, dBt = 10, pole = 0.5f, loss = 0.99f, lpz = 0;
     float high = 0, vibPhase = 0, drift = 0, level = 0, noiseZ = 0, tremPhase = 0, tremRate = 11, dc = 0, dcx = 0;
-    float shelfZ = 0, pluckPos = 2, thump = 0, thumpZ = 0, thumpY = 0, onset = 1; // finger noise and short-stroke onset
+    float snapZ = 0, shelfZ = 0, pluckPos = 2, thump = 0, thumpZ = 0, thumpY = 0, onset = 1; // finger noise and short-stroke onset
     float glissFrom = 60, glissPos = 0, glissLen = 0, still = 1;  // steady slide, seconds
     float groupFrom = 60; int groupNote = -1; bool groupReleased = false; // chord slide bookkeeping
     float betaNow = 0.1f, freq = 220, pushPhase = 0, ampZ = 0, vibNow = 0, wobble = 0, amp = 0, toneZ = 0, toneK = 1, dip = 0;
@@ -95,7 +95,7 @@ struct Voice {
         lp1.set(0, std::min(19000.f, r*0.43f), 0.54f, osr); lp2.set(0, std::min(19000.f, r*0.43f), 1.31f, osr);
         kill();
     }
-    void kill() { active = held = sustained = warm = false; force = speed = dyn = lpz = level = shelfZ = dc = dcx = toneZ = wobble = vibNow = dip = amp = 0;
+    void kill() { active = held = sustained = warm = false; force = speed = dyn = lpz = level = shelfZ = snapZ = dc = dcx = toneZ = wobble = vibNow = dip = amp = 0;
                   neck.clear(); bridge.clear(); lp1.reset(); lp2.reset(); }
 
     void start(int n, int ch, float vel, const Params& p, uint64_t st, int instrument) {
@@ -174,7 +174,7 @@ struct Voice {
         if (bowed) t60 = held || sustained ? s.decay*1.4f : s.decay*(0.25f+2.2f*p.release);
         else {
             t60 = s.pizzDecay*std::pow(2.f, -(pitch-60)/26)*(0.35f+2.17f*p.release); // Release sets how long plucks ring
-            if (art == SnapPizz) t60 *= 0.8f;
+            if (art == SnapPizz) t60 *= 0.9f;
             if (art == ColLegno) t60 *= 0.3f;
             if (art == Pizzicato) t60 *= 0.55f+0.55f*(1-std::exp(-t*7)); // quick bloom, then a softer murmur
             if (!held && !sustained) t60 = std::min(t60*0.35f, 0.07f+0.3f*p.release); // finger damps the string
@@ -259,7 +259,7 @@ struct Voice {
             bridge.write(in); neck.write(fromBridge+inj);
             out = lp2.tick(lp1.tick(in));
         }
-        if (snap > 0) { --snap; out += rng.next()*0.35f*float(snap)/(sr*0.012f); }
+        if (snap > 0) { --snap; snapZ += (rng.next()-snapZ)*std::min(0.7f, spec(inst).hill*9/sr); out += snapZ*(art == SnapPizz ? 0.9f : 0.25f)*float(snap)/(sr*0.012f); }
         if (thump > 1e-4f) { // soft flesh-on-string noise that excites the body
             const float k = std::min(0.5f, spec(inst).hill*(art == Pizzicato ? 1.5f : 3.2f)/sr); thumpZ += (rng.next()-thumpZ)*k; thumpY += (thumpZ-thumpY)*k;
             out += thumpY*thump*(art == Pizzicato ? 6.f : 0.7f); thump *= 1-(inst >= Cello ? 75.f : 120.f)/sr;
@@ -269,7 +269,7 @@ struct Voice {
         if (bowed && isShort(art)) { // low strings speak through their upper partials: lift everything above 260 Hz
             shelfZ += (out-shelfZ)*std::min(1.f, 2*kPi*260/sr); out += 1.4f*(spec(inst).attackMul-1)*(out-shelfZ);
         }
-        out *= ampZ*(bowed ? (isShort(art) ? 0.75f/(1+0.32f*(spec(inst).attackMul-1)) : 1.f) : (inst == Bass ? 1.3f : inst == Cello ? 1.3f : 1.6f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
+        out *= ampZ*(bowed ? (isShort(art) ? 0.75f/(1+0.32f*(spec(inst).attackMul-1)) : 1.f) : (art == ColLegno ? 3.0f : art == SnapPizz ? 1.3f : 1.f)*(inst == Bass ? 1.3f : inst == Cello ? 1.3f : 1.6f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
         ++age; ++noteAge; level += (std::abs(out)-level)*0.0008f;
         if (age > int(sr*0.15f) && level < 2e-5f && (!held || isShort(art))) { kill(); }
         return out;

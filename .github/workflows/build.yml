@@ -26,6 +26,16 @@ jobs:
       - name: Build
         shell: bash
         run: cmake --build build --config Release --parallel 4
+      - name: Load the plugin in a test host (pluginval)
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then F=pluginval_Windows.zip; else F=pluginval_macOS.zip; fi
+          curl -fsSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/$F"
+          mkdir pv
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z x pv.zip -opv > /dev/null; BIN=pv/pluginval.exe
+          else ditto -x -k pv.zip pv; BIN=pv/pluginval.app/Contents/MacOS/pluginval; fi
+          "$BIN" --strictness-level 8 --validate-in-process --timeout-ms 120000 --validate "$PWD/build/Javor_artefacts/Release/VST3/Javor.vst3"
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: cd build/Javor_artefacts/Release && ditto -c -k --sequesterRsrc . "$GITHUB_WORKSPACE/Javor-macOS.zip"

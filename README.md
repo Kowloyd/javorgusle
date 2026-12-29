@@ -4,7 +4,7 @@ Originalan gudački synth zasnovan na fizičkom modelovanju. Ne koristi semplove
 
 ![Interfejs](docs/interfejs.png)
 
-Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3), [kontrabas](demo/Javor-kontrabas.mp3), [pizzicato](demo/Javor-pizzicato.mp3)
+Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3), [kontrabas](demo/Javor-kontrabas.mp3), [pizzicato](demo/Javor-pizzicato.mp3), [staccato, martelé, snap i col legno](demo/Javor-kratke-tehnike.mp3)
 
 ## Kako do gotovog VST3 (bez programiranja)
 
