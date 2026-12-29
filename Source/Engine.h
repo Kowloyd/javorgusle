@@ -33,10 +33,10 @@ struct Spec {
 
 inline const Spec& spec(int i) {
     static const Spec s[NumInstruments] = {
-        { 9000, 0.55f, 1.50f, 0.115f, 1.0f, 1.0f, 2500, {{{275,14,1.0f},{405,22,.45f},{445,28,1.0f},{545,26,1.1f},{800,18,.6f},{1100,16,.6f}}} },
-        { 7200, 0.65f, 2.00f, 0.115f, 1.2f, 1.0f, 1900, {{{222,13,1.0f},{320,20,.45f},{355,26,1.0f},{440,24,1.0f},{650,18,.6f},{900,16,.55f}}} },
-        { 5200, 0.90f, 3.20f, 0.110f, 1.6f, 1.0f, 1400, {{{102,12,.9f},{140,18,.5f},{176,24,1.0f},{203,24,.9f},{300,16,.7f},{520,14,.6f}}} },
-        { 3600, 1.30f, 5.00f, 0.105f, 2.2f, 1.0f,  850, {{{60,3.5f,.75f},{95,3.5f,.7f},{130,3.5f,.75f},{185,3.5f,.8f},{260,4,.8f},{390,5,.6f}}} } };
+        { 9000, 0.55f, 0.85f, 0.115f, 1.0f, 1.0f, 2500, {{{275,14,1.0f},{405,22,.45f},{445,28,1.0f},{545,26,1.1f},{800,18,.6f},{1100,16,.6f}}} },
+        { 7200, 0.65f, 1.05f, 0.115f, 1.2f, 1.0f, 1900, {{{222,13,1.0f},{320,20,.45f},{355,26,1.0f},{440,24,1.0f},{650,18,.6f},{900,16,.55f}}} },
+        { 5200, 0.90f, 1.45f, 0.110f, 1.6f, 1.0f, 1400, {{{102,12,.9f},{140,18,.5f},{176,24,1.0f},{203,24,.9f},{300,16,.7f},{520,14,.6f}}} },
+        { 3600, 1.30f, 1.90f, 0.105f, 2.2f, 1.0f,  850, {{{60,3.5f,.75f},{95,3.5f,.7f},{130,3.5f,.75f},{185,3.5f,.8f},{260,4,.8f},{390,5,.6f}}} } };
     return s[i];
 }
 
@@ -83,6 +83,7 @@ struct Voice {
     float pitch = 60, target = 60, force = 0, speed = 0, dyn = 0, dir = 1;
     float dN = 100, dB = 10, dNt = 100, dBt = 10, pole = 0.5f, loss = 0.99f, lpz = 0;
     float high = 0, vibPhase = 0, drift = 0, level = 0, noiseZ = 0, tremPhase = 0, tremRate = 11, dc = 0, dcx = 0;
+    float pluckPos = 2, thump = 0, thumpZ = 0, thumpY = 0, onset = 1; // finger noise and short-stroke onset
     float glissFrom = 60, glissPos = 0, glissLen = 0, still = 1;  // steady slide, seconds
     float groupFrom = 60; int groupNote = -1; bool groupReleased = false; // chord slide bookkeeping
     float betaNow = 0.1f, freq = 220, pushPhase = 0, ampZ = 0, vibNow = 0, wobble = 0, amp = 0, toneZ = 0, toneK = 1, dip = 0;
@@ -102,11 +103,12 @@ struct Voice {
         note = n; channel = ch; velocity = vel; art = p.articulation; inst = instrument; stamp = st;
         pitch = target = float(n); held = active = true; sustained = false; age = noteAge = 0; warm = false;
         vibPhase = tremPhase = pushPhase = 0; dir = 1; force = speed = 0; dyn = 0;
-        bowed = !isPlucked(art); plPos = plLen = snap = 0; glissLen = 0; still = 1; groupNote = -1;
+        bowed = !isPlucked(art); plPos = plLen = snap = 0; thump = 0; onset = 1; glissLen = 0; still = 1; groupNote = -1;
         if (!bowed) {
             float f = 440*std::pow(2.f, (float(n)-69)/12), per = osr/f;
             float width = art == Pizzicato ? 0.16f - 0.07f*vel - 0.05f*p.bright : art == SnapPizz ? 0.05f : 0.035f;
             plLen = std::max(6, int(per*width)); plAmp = art == ColLegno ? 0.5f : art == SnapPizz ? 1.0f : 0.9f;
+            plLen = std::max(6, int(float(plLen)*(1+0.18f*rng.next()))); pluckPos = 2.1f+0.35f*rng.next(); thump = 1;
             if (art != Pizzicato) snap = int(sr*(art == SnapPizz ? 0.012f : 0.006f));
         }
     }
@@ -114,7 +116,7 @@ struct Voice {
     // Start the string with one faint travelling corner (Helmholtz motion), so the
     // bow locks onto the fundamental instead of a harmonic.
     void seed() {
-        const float T = dB+dN, A = 0.05f*0.2f*T/dB;
+        const float T = dB+dN, A = (isShort(art) ? 0.62f : 0.05f)*0.2f*T/dB;
         auto saw = [&](float x) { x /= T; x -= std::floor(x); return A*(x-0.5f); };
         for (int d = 1; d < int(dB)+4; ++d) bridge.b[size_t((bridge.w-d) & bridge.mask)] = saw(-float(d));
         for (int d = 1; d < int(dN)+4; ++d) neck.b[size_t((neck.w-d) & neck.mask)] = -saw(-dB-float(d));
@@ -141,7 +143,7 @@ struct Voice {
         vibPhase += dt*p.vibRate*(0.92f+0.14f*dyn+drift); if (vibPhase > 1) vibPhase -= 1;
         vibNow = std::sin(2*kPi*vibPhase)*ramp*still*vd*(0.55f+0.6f*dyn); // louder playing = wider vibrato
         float vib = (vibNow-0.15f*std::abs(vibNow))*(inst == Bass ? 0.30f : inst == Cello ? 0.40f : 0.46f);
-        float f = 440*std::pow(2.f, (pitch+bend+vib+drift*0.5f-69)/12);
+        float f = 440*std::pow(2.f, (pitch+bend+vib+drift*0.5f+(bowed ? 0.f : 0.22f*velocity*std::exp(-t*22))-69)/12); // plucks start a hair sharp
         if (bowed) { // the bow pulls very high notes slightly sharp; measured correction in cents
             static const float sharp[NumInstruments] = { 0.75f, 0.75f, 0.3f, 0.1f };
             f *= std::pow(2.f, -std::max(0.f, pitch-kLow[inst]-29)*sharp[inst]/1200);
@@ -153,11 +155,12 @@ struct Voice {
         if (art == Ponticello) { beta *= 0.45f; bright += 0.35f; }
         // high positions: short string, so the bow sits relatively further from the bridge
         high = std::clamp((pitch-kLow[inst]-9)/24, 0.f, 1.f);
+        if (art == Pizzicato) beta *= pluckPos;
         beta = std::clamp(beta*(1+0.75f*high), 0.035f+0.135f*high, 0.24f-0.08f*high);
         if (art == Harmonic) bright -= 0.9f; // touching the node leaves only a few partials
         betaNow = beta; bright -= 0.22f*high;
         float fc = s.damp*std::pow(2.f, (bright-0.5f)*2.2f + (dyn-0.7f)*1.5f);
-        fc = std::clamp(std::max(fc, f*(art == Harmonic ? 1.5f : bowed ? 2.2f : 7.0f)), 800.f, sr*0.45f);
+        fc = std::clamp(std::max(fc, f*(art == Harmonic ? 1.5f : bowed ? 2.2f : 2.6f+7.0f*std::exp(-t*(art == Pizzicato ? 11.f : 6.f)))), 800.f, sr*0.45f);
         // quiet bowing radiates mostly the low partials; forte opens the sound up
         float tone = 1000*std::sqrt(s.hill/2500)*std::pow(2.f, dyn*4.1f+(bright-0.5f)*1.5f+vibNow*0.5f);
         toneK = 1-std::exp(-2*kPi*std::clamp(std::max(tone, f*1.6f), 200.f, sr*0.45f)/sr);
@@ -171,12 +174,12 @@ struct Voice {
             t60 = s.pizzDecay*std::pow(2.f, -(pitch-60)/26)*(0.5f+1.4f*p.release);
             if (art == SnapPizz) t60 *= 0.8f;
             if (art == ColLegno) t60 *= 0.3f;
-            if (!held && !sustained) t60 *= 0.45f;
+            if (!held && !sustained) t60 = std::min(t60*0.35f, 0.12f+0.5f*p.release); // finger damps the string
         }
         loss = std::min(0.9995f, std::pow(10.f, -3/(f*std::max(0.03f, t60)))/mag);
         float N = osr/f - pd;
         dBt = std::max(1.f, N*beta); dNt = std::max(1.f, N-dBt);
-        if (!warm) { dB = dBt; dN = dNt; warm = true; if (bowed && level < 1e-4f) seed(); }
+        if (!warm) { dB = dBt; dN = dNt; warm = true; if (bowed && level < (isShort(art) ? 1.f : 1e-4f)) { seed(); if (isShort(art)) { onset = 0; speed = 1; force = 0.5f; } } }
     }
 
     // desired bow force / speed at the current moment
@@ -185,7 +188,7 @@ struct Voice {
         F = on ? 1.f : 0.f; V = 1; tau = on ? 0.004f*m + 0.18f*p.attack*p.attack*4*m*(1.25f-dyn) : 0.012f+0.10f*p.release;
         float len = 0;
         if (art == Staccato) { len = 0.10f+0.03f*m; tau = 0.004f*m; }
-        if (art == Spiccato) { len = 0.045f+0.022f*m; tau = 0.005f*m; }
+        if (art == Spiccato) { len = 0.045f+0.032f*m; tau = 0.005f*m; }
         if (art == Martele)  { len = 0.22f+0.05f*m; tau = 0.003f*m; V = 0.65f+0.6f*std::exp(-t*14); }
         if (len > 0 && t > len) { F = 0; tau = art == Staccato ? 0.008f : 0.015f; }
         if (art == Tremolo) {
@@ -253,7 +256,12 @@ struct Voice {
             out = lp2.tick(lp1.tick(in));
         }
         if (snap > 0) { --snap; out += rng.next()*0.35f*float(snap)/(sr*0.012f); }
-        dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ*ampZ*(bowed ? 1.f : (inst == Bass ? 1.3f : 1.1f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
+        if (thump > 1e-4f) { // soft flesh-on-string noise that excites the body
+            const float k = std::min(0.5f, spec(inst).hill*3.2f/sr); thumpZ += (rng.next()-thumpZ)*k; thumpY += (thumpZ-thumpY)*k;
+            out += thumpY*thump*(art == Pizzicato ? 1.5f : 0.7f); thump *= 1-(inst >= Cello ? 75.f : 120.f)/sr;
+        }
+        onset += (1-onset)*std::min(1.f, 260/(sr*spec(inst).attackMul)); out *= onset;
+        dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ*ampZ*(bowed ? (isShort(art) ? 0.75f : 1.f) : (inst == Bass ? 1.3f : 1.1f)*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
         ++age; ++noteAge; level += (std::abs(out)-level)*0.0008f;
         if (age > int(sr*0.15f) && level < 2e-5f && (!held || isShort(art))) { kill(); }
         return out;
@@ -282,7 +290,7 @@ struct Body {
     void tick(float x, float amt, float& l, float& r) {
         float h = hp.tick(x), d = 0.35f*h + (warm ? 0.95f : 0.45f)*hill.tick(h); l = r = d*amt+(1-amt)*0.7f*x;
         for (int i = 0; i < N; ++i) { float y = m[i].tick(x)*amt; l += y*gl[i]; r += y*gr[i]; }
-        if (warm) { const float w = warmIn.tick(x), y = warmOut.tick(w+0.6f*std::tanh(2.2f*w)+0.5f*w*w/(1+w*w))*amt*0.4f; l += y; r += y; }
+        if (warm) { const float w = warmIn.tick(x), y = warmOut.tick(w+0.6f*std::tanh(2.2f*w)+0.15f*w*w/(1+w*w))*amt*0.4f; l += y; r += y; }
         l *= trim; r *= trim;
     }
 };
