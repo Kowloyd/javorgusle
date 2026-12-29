@@ -1,0 +1,27 @@
+name: Build Javor
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Javor-Windows, args: "" }
+          - { os: macos-latest, name: Javor-macOS, args: "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" $(echo "${{ matrix.args }}")
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release --parallel 4
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: cd build/Javor_artefacts/Release && ditto -c -k --sequesterRsrc . "$GITHUB_WORKSPACE/Javor-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ runner.os == 'macOS' && 'Javor-macOS.zip' || 'build/Javor_artefacts/Release' }}
+          if-no-files-found: error
