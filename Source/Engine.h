@@ -33,10 +33,10 @@ struct Spec {
 
 inline const Spec& spec(int i) {
     static const Spec s[NumInstruments] = {
-        { 9000, 0.55f, 0.85f, 0.115f, 1.0f, 1.0f, 2500, {{{275,14,1.0f},{405,22,.45f},{445,28,1.0f},{545,26,1.1f},{800,18,.6f},{1100,16,.6f}}} },
-        { 7200, 0.65f, 1.05f, 0.115f, 1.2f, 1.0f, 1900, {{{222,13,1.0f},{320,20,.45f},{355,26,1.0f},{440,24,1.0f},{650,18,.6f},{900,16,.55f}}} },
-        { 5200, 0.90f, 1.45f, 0.110f, 1.6f, 1.0f, 1400, {{{102,12,.9f},{140,18,.5f},{176,24,1.0f},{203,24,.9f},{300,16,.7f},{520,14,.6f}}} },
-        { 3600, 1.30f, 1.90f, 0.105f, 2.2f, 1.0f,  850, {{{60,3.5f,.75f},{95,3.5f,.7f},{130,3.5f,.75f},{185,3.5f,.8f},{260,4,.8f},{390,5,.6f}}} } };
+        { 9000, 0.55f, 0.50f, 0.115f, 1.0f, 1.0f, 2500, {{{275,14,1.0f},{405,22,.45f},{445,28,1.0f},{545,26,1.1f},{800,18,.6f},{1100,16,.6f}}} },
+        { 7200, 0.65f, 0.55f, 0.115f, 1.2f, 1.0f, 1900, {{{222,13,1.0f},{320,20,.45f},{355,26,1.0f},{440,24,1.0f},{650,18,.6f},{900,16,.55f}}} },
+        { 5200, 0.90f, 0.62f, 0.110f, 1.6f, 1.0f, 1400, {{{102,12,.9f},{140,18,.5f},{176,24,1.0f},{203,24,.9f},{300,16,.7f},{520,14,.6f}}} },
+        { 3600, 1.30f, 0.72f, 0.105f, 2.2f, 1.0f,  850, {{{60,3.5f,.75f},{95,3.5f,.7f},{130,3.5f,.75f},{185,3.5f,.8f},{260,4,.8f},{390,5,.6f}}} } };
     return s[i];
 }
 
@@ -172,10 +172,10 @@ struct Voice {
         float t60;
         if (bowed) t60 = held || sustained ? s.decay*1.4f : s.decay*(0.25f+2.2f*p.release);
         else {
-            t60 = s.pizzDecay*std::pow(2.f, -(pitch-60)/26)*(0.5f+1.4f*p.release);
+            t60 = s.pizzDecay*std::pow(2.f, -(pitch-60)/26)*(0.35f+2.17f*p.release); // Release sets how long plucks ring
             if (art == SnapPizz) t60 *= 0.8f;
             if (art == ColLegno) t60 *= 0.3f;
-            if (!held && !sustained) t60 = std::min(t60*0.35f, 0.12f+0.5f*p.release); // finger damps the string
+            if (!held && !sustained) t60 = std::min(t60*0.35f, 0.07f+0.3f*p.release); // finger damps the string
         }
         loss = std::min(0.9995f, std::pow(10.f, -3/(f*std::max(0.03f, t60)))/mag);
         float N = osr/f - pd;
@@ -353,11 +353,12 @@ public:
         static const float pan[NumInstruments] = { -0.42f, -0.14f, 0.16f, 0.38f };
         const float g = std::pow(10.f, p.gainDb/20)*1.35f*(p.divisi ? 0.62f : 1.f); if (gain < 0) gain = g;
         for (int i = 0; i < n; ++i) {
-            ++now; bool ctl = (phase++ & 15) == 0; float bus[NumInstruments] {};
+            ++now; bool ctl = (phase++ & 15) == 0; float bus[NumInstruments] {}; bool plucked = false, bowing = false;
             for (auto& q : v) if (q.active) {
                 int c = q.channel; bool member = p.mpe && c > 0;
                 if (ctl || !q.warm) q.control(p, bend[c]*(p.mpe ? (member ? 48.f : 2.f) : p.bendRange) + (member ? bend[0]*2 : 0.f),
                                  slide[c], std::max(mod[c], member ? mod[0] : 0.f));
+                (q.bowed ? bowing : plucked) = true;
                 tail[q.inst] = int(sr); // keep that body ringing for a second after its last note
                 bus[q.inst] += q.tick(p, press[c], expr[c]*(member ? expr[0] : 1.f), member && wheel[c] < 0 ? wheel[0] : wheel[c], member);
             }
@@ -367,7 +368,10 @@ public:
                 float w = p.divisi ? pan[k] : 0.f; l += a*(1-w); r += b*(1+w);
             }
             gain += (g-gain)*0.002f; l *= gain; r *= gain;
-            reverb.tick((l+r)*0.5f, a, b); l += a*p.reverb*1.3f; r += b*p.reverb*1.3f;
+            // plucks stay dry: a full reverb tail would sound like a string that never stops
+            if (bowing || plucked) roomTarget = bowing ? 1.f : 0.22f;
+            room += (roomTarget-room)*std::min(1.f, 250/sr);
+            reverb.tick((l+r)*0.5f*room, a, b); l += a*p.reverb*1.3f; r += b*p.reverb*1.3f;
             L[i] = soft(l); R[i] = soft(r);
         }
     }
@@ -383,7 +387,7 @@ private:
     Key group[kVoices] {}; int groupSize = 0; uint64_t groupStart = 0, now = 0; // chord slide in progress
     std::array<Voice, kVoices> v; Body body[NumInstruments]; Reverb reverb;
     float bend[16] {}, press[16] {}, slide[16] {}, mod[16] {}, expr[16] {}, wheel[16] {}; bool sus[16] {};
-    int tail[NumInstruments] {}; float sr = 48000, gain = -1; uint64_t clock = 0; uint32_t phase = 0;
+    float room = 1, roomTarget = 1; int tail[NumInstruments] {}; float sr = 48000, gain = -1; uint64_t clock = 0; uint32_t phase = 0;
 
     static float soft(float x) { float a = std::abs(x); if (a < 0.7f) return x; return std::copysign(0.7f+0.29f*std::tanh((a-0.7f)/0.29f), x); }
     void resetControllers() { for (int i = 0; i < 16; ++i) { bend[i] = press[i] = slide[i] = mod[i] = 0; expr[i] = 1; wheel[i] = -1; sus[i] = false; } }

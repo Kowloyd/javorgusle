@@ -4,7 +4,7 @@ Originalan gudački synth zasnovan na fizičkom modelovanju. Ne koristi semplove
 
 ![Interfejs](docs/interfejs.png)
 
-Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3), [kontrabas](demo/Javor-kontrabas.mp3)
+Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3), [kontrabas](demo/Javor-kontrabas.mp3), [pizzicato](demo/Javor-pizzicato.mp3)
 
 ## Kako do gotovog VST3 (bez programiranja)
 
@@ -47,6 +47,7 @@ Rezultat je u `build/Javor_artefacts/Release`.
 - **Divisi**: svaki glas akorda svira drugi instrument, najviši violina, najniži kontrabas. Note koje već zvuče zadržavaju svoj instrument.
 - **Fortepiano**: jak početak pa nagli pad. Sa CC1 poslije pada crtaš krešendo.
 - **Glissando**: drži notu i odsviraj sljedeću. Ton ravnomjerno klizi do nje, a trajanje određuje **Gliss time** (0,1 do 6 s). Uz Divisi drži akord i odsviraj sljedeći: svaki instrument klizi do svoje nove note.
+- **Pizzicato**: dužinu zvonjenja određuje **Release**.
 - **Harmonics** (flažoleti): sviraš visinu koja treba da zazvuči.
 - Za potpunu kontrolu nad kvartetom otvori četiri instance, svaku sa svojim instrumentom.
 
