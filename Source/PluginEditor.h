@@ -8,7 +8,10 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 private:
-    void timerCallback() override { if (presetBox.getSelectedItemIndex() != proc.getCurrentProgram()) presetBox.setSelectedItemIndex(proc.getCurrentProgram(), juce::dontSendNotification); }
+    void timerCallback() override {
+        if (presetBox.getSelectedItemIndex() != proc.presetIndex()) presetBox.setSelectedItemIndex(proc.presetIndex(), juce::dontSendNotification);
+        undo.setEnabled(proc.canUndoRandom());
+    }
     using APVTS = juce::AudioProcessorValueTreeState;
     struct Knob { juce::Slider slider; juce::Label label; std::unique_ptr<APVTS::SliderAttachment> link; };
     // A row of buttons driving one choice parameter
@@ -18,6 +21,9 @@ private:
     JavorProcessor& proc;
     juce::LookAndFeel_V4 look;
     juce::ComboBox presetBox;
+    juce::TextButton random { "Random" }, undo { "Undo" };
+    juce::ToggleButton keep { "Keep instr." };
+    juce::TooltipWindow tips { this };
     Choice instruments, articulations;
     std::array<Knob, 18> knobs;
     juce::ToggleButton legato { "Legato" }, mpe { "MPE" }, divisi { "Divisi" };

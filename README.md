@@ -36,6 +36,8 @@ Plugin nije digitalno potpisan. Ako ga macOS blokira:
 
 Biraju se iz menija pored imena Javor. Preset ne mijenja MPE i Bend range. Izmjene preseta DAW pamti u projektu.
 
+**Random** nasumično mijenja sve kontrole osim MPE i Bend range, u granicama koje ostaju svirljive. Uključi **Keep instr.** da instrument, tehnika, Divisi, Legato i Output ostanu isti. **Undo** vraća zvuk prije posljednjeg klika na Random.
+
 ## Kompajliranje na svom računaru
 
 Potrebni su CMake 3.22+, Git i Visual Studio 2022 (C++) ili Xcode.

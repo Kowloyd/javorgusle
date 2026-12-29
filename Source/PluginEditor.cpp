@@ -45,11 +45,18 @@ JavorEditor::JavorEditor(JavorProcessor& p)
     look.setColour(juce::PopupMenu::highlightedTextColourId, kBack);
     setLookAndFeel(&look);
 
-    for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem(JavorProcessor::presetName(i), i+1);
-    presetBox.setSelectedItemIndex(proc.getCurrentProgram(), juce::dontSendNotification);
+    for (int i = 0; i < JavorProcessor::presetCount(); ++i) presetBox.addItem(JavorProcessor::presetName(i), i+1);
+    presetBox.setSelectedItemIndex(proc.presetIndex(), juce::dontSendNotification);
     presetBox.setTitle("Preset");
     presetBox.onChange = [this] { proc.loadPreset(presetBox.getSelectedItemIndex()); proc.updateHostDisplay(juce::AudioProcessor::ChangeDetails().withProgramChanged(true)); };
     addAndMakeVisible(presetBox);
+    random.onClick = [this] { proc.randomise(keep.getToggleState()); undo.setEnabled(true); };
+    undo.onClick = [this] { proc.undoRandom(); undo.setEnabled(false); };
+    undo.setEnabled(proc.canUndoRandom());
+    random.setTooltip("New random settings for every control except MPE and Bend range");
+    undo.setTooltip("Back to the sound before the last Random");
+    keep.setTooltip("Random leaves the instrument, technique, Divisi, Legato and Output as they are");
+    addAndMakeVisible(random); addAndMakeVisible(undo); addAndMakeVisible(keep);
     startTimerHz(5);
 
     setup(instruments, "instrument");
@@ -86,8 +93,11 @@ void JavorEditor::paint(juce::Graphics& g) {
 void JavorEditor::resized() {
     auto r = getLocalBounds().reduced(20, 12);
     auto top = r.removeFromTop(36);
-    presetBox.setBounds(top.removeFromLeft(400).withTrimmedLeft(110).reduced(0, 2)); top.removeFromLeft(160);
-    divisi.setBounds(top.removeFromLeft(100)); legato.setBounds(top.removeFromLeft(100)); mpe.setBounds(top.removeFromLeft(90));
+    top.removeFromLeft(96);
+    presetBox.setBounds(top.removeFromLeft(190).reduced(0, 2)); top.removeFromLeft(6);
+    random.setBounds(top.removeFromLeft(84).reduced(2)); undo.setBounds(top.removeFromLeft(64).reduced(2));
+    top.removeFromLeft(4); keep.setBounds(top.removeFromLeft(116));
+    divisi.setBounds(top.removeFromLeft(98)); legato.setBounds(top.removeFromLeft(98)); mpe.setBounds(top.removeFromLeft(90));
     auto row = [](juce::Rectangle<int> a, juce::OwnedArray<juce::TextButton>& b, int from, int n) {
         const int w = a.getWidth()/n; for (int i = 0; i < n; ++i) b[from+i]->setBounds(a.removeFromLeft(w).reduced(3)); };
     r.removeFromTop(8); row(r.removeFromTop(48), instruments.buttons, 0, 4);

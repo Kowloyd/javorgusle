@@ -21,4 +21,11 @@ if(JAVOR_PLUGIN)
   target_compile_definitions(Javor PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   target_link_libraries(Javor PRIVATE juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+
+  # Checks presets, Random, Undo and saved state on the real plugin code
+  juce_add_console_app(JavorCheck)
+  target_sources(JavorCheck PRIVATE Tests/plugin.cpp)
+  target_link_libraries(JavorCheck PRIVATE Javor)
+  target_include_directories(JavorCheck PRIVATE $<TARGET_PROPERTY:Javor,INCLUDE_DIRECTORIES>)
+  target_compile_definitions(JavorCheck PRIVATE $<TARGET_PROPERTY:Javor,COMPILE_DEFINITIONS>)
 endif()

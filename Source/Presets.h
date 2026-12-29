@@ -29,6 +29,18 @@ inline const std::vector<Preset>& presets() {
     return list;
 }
 
+// Limits for the Random button: wide enough to surprise, narrow enough to stay playable
+struct RandomRange { const char* id; float lo, hi; };
+inline const std::vector<RandomRange>& randomRanges() {
+    static const std::vector<RandomRange> list = {
+        {"dynamics",.40f,.95f},{"swell",0,1},{"human",.2f,.9f},{"pressure",.15f,.9f},{"position",.1f,.9f},{"attack",.05f,.6f},{"release",.15f,.65f},
+        {"glide",.05f,.5f},{"glissTime",.3f,4},{"vibRate",4.3f,6.8f},{"vibDepth",0,.8f},{"vibDelay",0,.6f},{"bright",.25f,.75f},{"noise",.1f,.7f},{"body",.6f,1},{"reverb",.05f,.55f} };
+    return list;
+}
+inline float randomGain(int articulation, bool divisi) { // keeps random sounds at a similar loudness
+    return (isPlucked(articulation) ? 3.f : 0.f)-(divisi && !isPlucked(articulation) ? 4.f : 0.f);
+}
+
 // Same ids for code that runs without the plugin (demo and tests)
 inline void applyPreset(Engine& e, const Preset& preset) {
     Params n; n.mpe = e.p.mpe; n.bendRange = e.p.bendRange; int instrument = 0; bool divisi = false;

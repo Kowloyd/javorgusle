@@ -70,8 +70,9 @@ void JavorProcessor::handleAsyncUpdate() {
 }
 
 void JavorProcessor::loadPreset(int index) {
-    if (! juce::isPositiveAndBelow(index, getNumPrograms())) return;
+    if (! juce::isPositiveAndBelow(index, presetCount())) return;
     currentPreset = index;
+    beforeRandom.clear();
     const auto& preset = javor::presets()[size_t(index)];
     for (auto* base : getParameters()) {
         auto* q = dynamic_cast<juce::RangedAudioParameter*>(base);
@@ -82,12 +83,35 @@ void JavorProcessor::loadPreset(int index) {
     }
 }
 
+void JavorProcessor::setParam(const juce::String& id, float value) {
+    if (auto* q = state.getParameter(id)) q->setValueNotifyingHost(q->convertTo0to1(value));
+}
+
+void JavorProcessor::randomise(bool keepInstrument) {
+    beforeRandom.clear();
+    for (auto* q : getParameters()) beforeRandom.push_back(q->getValue());
+    auto& rng = juce::Random::getSystemRandom();
+    if (! keepInstrument) {
+        const int art = rng.nextInt(javor::NumArticulations); const bool divisi = rng.nextBool();
+        setParam("instrument", float(rng.nextInt(javor::NumInstruments))); setParam("articulation", float(art));
+        setParam("divisi", divisi ? 1.f : 0.f); setParam("legato", rng.nextInt(4) > 0 || art == javor::Glissando ? 1.f : 0.f);
+        setParam("gain", javor::randomGain(art, divisi));
+    }
+    for (auto& x : javor::randomRanges()) setParam(x.id, x.lo+rng.nextFloat()*(x.hi-x.lo));
+}
+
+bool JavorProcessor::undoRandom() {
+    const auto& all = getParameters(); if (int(beforeRandom.size()) != all.size()) return false;
+    for (int i = 0; i < all.size(); ++i) if (all[i]->getValue() != beforeRandom[size_t(i)]) all[i]->setValueNotifyingHost(beforeRandom[size_t(i)]);
+    beforeRandom.clear(); return true;
+}
+
 void JavorProcessor::getStateInformation(juce::MemoryBlock& d) {
     if (auto xml = state.copyState().createXml()) { xml->setAttribute("preset", currentPreset.load()); copyXmlToBinary(*xml, d); }
 }
 void JavorProcessor::setStateInformation(const void* data, int size) {
     if (auto xml = getXmlFromBinary(data, size)) if (xml->hasTagName(state.state.getType())) {
-        currentPreset = juce::jlimit(0, getNumPrograms()-1, xml->getIntAttribute("preset", 0));
+        currentPreset = juce::jlimit(0, presetCount()-1, xml->getIntAttribute("preset", 0));
         xml->removeAttribute("preset");
         state.replaceState(juce::ValueTree::fromXml(*xml));
     }

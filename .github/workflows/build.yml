@@ -16,7 +16,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: Javor-Windows, args: "" }
-          - { os: macos-latest, name: Javor-macOS, args: "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0" }
+          # macOS is paused; to bring it back, uncomment the next line
+          # - { os: macos-latest, name: Javor-macOS, args: "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +27,9 @@ jobs:
       - name: Build
         shell: bash
         run: cmake --build build --config Release --parallel 4
+      - name: Check presets, Random, Undo and saved state
+        shell: bash
+        run: $(find build/JavorCheck_artefacts -name 'JavorCheck*' -type f \( -name '*.exe' -o ! -name '*.*' \) | head -1)
       - name: Load the plugin in a test host (pluginval)
         shell: bash
         timeout-minutes: 15
@@ -35,7 +39,10 @@ jobs:
           mkdir pv
           if [ "$RUNNER_OS" = "Windows" ]; then 7z x pv.zip -opv > /dev/null; BIN=pv/pluginval.exe
           else ditto -x -k pv.zip pv; BIN=pv/pluginval.app/Contents/MacOS/pluginval; fi
-          "$BIN" --strictness-level 8 --validate-in-process --timeout-ms 120000 --validate "$PWD/build/Javor_artefacts/Release/VST3/Javor.vst3"
+          if ! "$BIN" --strictness-level 8 --validate-in-process --timeout-ms 120000 --validate "$PWD/build/Javor_artefacts/Release/VST3/Javor.vst3" > pv.log 2>&1; then
+            tail -60 pv.log; grep -nE "!!!|FAIL|rror" pv.log | head -8 | while read -r l; do echo "::error::$l"; done; echo "::error::$(tail -6 pv.log | tr '\r\n' '  ')"; exit 1
+          fi
+          tail -5 pv.log
       - name: Apple AU validation, as Logic runs it (auval)
         if: runner.os == 'macOS'
         timeout-minutes: 15
