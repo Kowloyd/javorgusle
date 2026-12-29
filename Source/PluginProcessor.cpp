@@ -3,7 +3,9 @@
 
 JavorProcessor::JavorProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      state(*this, nullptr, "Javor", layout()) { engine.seed = uint32_t(juce::Random::getSystemRandom().nextInt()); }
+      state(*this, nullptr, "Javor", layout()) {
+    loadPreset(0);
+    engine.seed = uint32_t(juce::Random::getSystemRandom().nextInt()); }
 
 juce::AudioProcessorValueTreeState::ParameterLayout JavorProcessor::layout() {
     using namespace juce;
@@ -67,11 +69,28 @@ void JavorProcessor::handleAsyncUpdate() {
     if (a >= 0) if (auto* q = state.getParameter("articulation")) q->setValueNotifyingHost(q->convertTo0to1(float(a)));
 }
 
+void JavorProcessor::loadPreset(int index) {
+    if (! juce::isPositiveAndBelow(index, getNumPrograms())) return;
+    currentPreset = index;
+    const auto& preset = javor::presets()[size_t(index)];
+    for (auto* base : getParameters()) {
+        auto* q = dynamic_cast<juce::RangedAudioParameter*>(base);
+        if (q == nullptr || q->paramID == "mpe" || q->paramID == "bend") continue;
+        float v = q->getDefaultValue();
+        for (auto& x : preset.values) if (q->paramID == x.id) v = q->convertTo0to1(x.value);
+        if (v != q->getValue()) q->setValueNotifyingHost(v);
+    }
+}
+
 void JavorProcessor::getStateInformation(juce::MemoryBlock& d) {
-    if (auto xml = state.copyState().createXml()) copyXmlToBinary(*xml, d);
+    if (auto xml = state.copyState().createXml()) { xml->setAttribute("preset", currentPreset.load()); copyXmlToBinary(*xml, d); }
 }
 void JavorProcessor::setStateInformation(const void* data, int size) {
-    if (auto xml = getXmlFromBinary(data, size)) if (xml->hasTagName(state.state.getType())) state.replaceState(juce::ValueTree::fromXml(*xml));
+    if (auto xml = getXmlFromBinary(data, size)) if (xml->hasTagName(state.state.getType())) {
+        currentPreset = juce::jlimit(0, getNumPrograms()-1, xml->getIntAttribute("preset", 0));
+        xml->removeAttribute("preset");
+        state.replaceState(juce::ValueTree::fromXml(*xml));
+    }
 }
 juce::AudioProcessorEditor* JavorProcessor::createEditor() { return new JavorEditor(*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new JavorProcessor(); }

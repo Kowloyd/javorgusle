@@ -4,7 +4,7 @@ Originalan gudački synth zasnovan na fizičkom modelovanju. Ne koristi semplove
 
 ![Interfejs](docs/interfejs.png)
 
-Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3), [kontrabas](demo/Javor-kontrabas.mp3), [pizzicato](demo/Javor-pizzicato.mp3), [staccato, martelé, snap i col legno](demo/Javor-kratke-tehnike.mp3)
+Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo/Javor-tehnike.mp3), [glissando](demo/Javor-glissando.mp3), [kontrabas](demo/Javor-kontrabas.mp3), [preseti](demo/Javor-preseti.mp3), [pizzicato](demo/Javor-pizzicato.mp3), [staccato, martelé, snap i col legno](demo/Javor-kratke-tehnike.mp3)
 
 ## Kako do gotovog VST3 (bez programiranja)
 
@@ -18,6 +18,23 @@ Zvučni demo: [solo i kvartet](demo/Javor-demo.mp3), [sve tehnike i divisi](demo
 
 Plugin nije digitalno potpisan. Ako ga macOS blokira:
 `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Javor.vst3`
+
+## Logic Pro (macOS)
+
+1. Kopiraj `Javor.component` u `~/Library/Audio/Plug-Ins/Components`.
+2. U Terminalu pokreni: `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/Javor.component`
+3. Pokreni Logic, napravi Software Instrument traku i izaberi AU Instruments > Javor Audio > Javor.
+4. Ako ga nema: Logic Pro > Settings > Plug-in Manager, pa Reset & Rescan Selection.
+
+## Ableton Live (Windows)
+
+1. Kopiraj `Javor.vst3` u `C:\Program Files\Common Files\VST3`.
+2. U Settings > Plug-Ins uključi VST3 System Folders i klikni Rescan.
+3. Prevuci Javor iz Plug-Ins na MIDI traku.
+
+## Preseti
+
+Biraju se iz menija pored imena Javor. Preset ne mijenja MPE i Bend range. Izmjene preseta DAW pamti u projektu.
 
 ## Kompajliranje na svom računaru
 

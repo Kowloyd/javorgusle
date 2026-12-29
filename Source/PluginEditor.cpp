@@ -36,7 +36,21 @@ JavorEditor::JavorEditor(JavorProcessor& p)
     look.setColour(juce::Label::textColourId, kText);
     look.setColour(juce::ToggleButton::textColourId, kText);
     look.setColour(juce::ToggleButton::tickColourId, kAccent);
+    look.setColour(juce::ComboBox::backgroundColourId, kPanel);
+    look.setColour(juce::ComboBox::textColourId, kText);
+    look.setColour(juce::ComboBox::arrowColourId, kAccent);
+    look.setColour(juce::PopupMenu::backgroundColourId, kPanel);
+    look.setColour(juce::PopupMenu::textColourId, kText);
+    look.setColour(juce::PopupMenu::highlightedBackgroundColourId, kAccent);
+    look.setColour(juce::PopupMenu::highlightedTextColourId, kBack);
     setLookAndFeel(&look);
+
+    for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem(JavorProcessor::presetName(i), i+1);
+    presetBox.setSelectedItemIndex(proc.getCurrentProgram(), juce::dontSendNotification);
+    presetBox.setTitle("Preset");
+    presetBox.onChange = [this] { proc.loadPreset(presetBox.getSelectedItemIndex()); proc.updateHostDisplay(juce::AudioProcessor::ChangeDetails().withProgramChanged(true)); };
+    addAndMakeVisible(presetBox);
+    startTimerHz(5);
 
     setup(instruments, "instrument");
     setup(articulations, "articulation");
@@ -72,7 +86,7 @@ void JavorEditor::paint(juce::Graphics& g) {
 void JavorEditor::resized() {
     auto r = getLocalBounds().reduced(20, 12);
     auto top = r.removeFromTop(36);
-    top.removeFromLeft(560);
+    presetBox.setBounds(top.removeFromLeft(400).withTrimmedLeft(110).reduced(0, 2)); top.removeFromLeft(160);
     divisi.setBounds(top.removeFromLeft(100)); legato.setBounds(top.removeFromLeft(100)); mpe.setBounds(top.removeFromLeft(90));
     auto row = [](juce::Rectangle<int> a, juce::OwnedArray<juce::TextButton>& b, int from, int n) {
         const int w = a.getWidth()/n; for (int i = 0; i < n; ++i) b[from+i]->setBounds(a.removeFromLeft(w).reduced(3)); };
