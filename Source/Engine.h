@@ -10,8 +10,11 @@ namespace javor {
 constexpr float kPi = 3.14159265358979f;
 enum Instrument { Violin, Viola, Cello, Bass, NumInstruments };
 enum Articulation { Arco, Tasto, Ponticello, Tremolo, Martele, Staccato, Spiccato,
-                    Pizzicato, SnapPizz, ColLegno, NumArticulations };
-constexpr int kFirstKeyswitch = 12; // MIDI notes 12..21 select articulations
+                    Pizzicato, SnapPizz, ColLegno, Harmonic, FortePiano, NumArticulations };
+inline bool isPlucked(int a) { return a >= Pizzicato && a <= ColLegno; }
+inline bool isShort(int a) { return a >= Martele && a <= ColLegno; }
+constexpr float kLow[NumInstruments] = { 55, 48, 36, 28 }; // lowest open string
+constexpr int kFirstKeyswitch = 12; // MIDI notes 12..23 select articulations
 
 struct Params {
     int instrument = Violin, articulation = Arco;
@@ -19,6 +22,7 @@ struct Params {
     float vibRate = 5.6f, vibDepth = 0.5f, vibDelay = 0.18f, glide = 0.15f;
     float bright = 0.5f, noise = 0.3f, body = 0.8f, reverb = 0.25f, gainDb = 0.0f;
     bool legato = true, mpe = false;
+    bool divisi = false; // spread chords over violin, viola, cello and bass
     float bendRange = 2.0f;
 };
 
@@ -91,12 +95,12 @@ struct Voice {
     void kill() { active = held = sustained = warm = false; force = speed = dyn = lpz = level = dc = dcx = toneZ = wobble = vibNow = dip = amp = 0;
                   neck.clear(); bridge.clear(); lp1.reset(); lp2.reset(); }
 
-    void start(int n, int ch, float vel, const Params& p, uint64_t st) {
+    void start(int n, int ch, float vel, const Params& p, uint64_t st, int instrument) {
         if (!active) kill();
-        note = n; channel = ch; velocity = vel; art = p.articulation; inst = p.instrument; stamp = st;
+        note = n; channel = ch; velocity = vel; art = p.articulation; inst = instrument; stamp = st;
         pitch = target = float(n); held = active = true; sustained = false; age = noteAge = 0; warm = false;
         vibPhase = tremPhase = pushPhase = 0; dir = 1; force = speed = 0; dyn = 0;
-        bowed = art < Pizzicato; plPos = plLen = snap = 0;
+        bowed = !isPlucked(art); plPos = plLen = snap = 0;
         if (!bowed) {
             float f = 440*std::pow(2.f, (float(n)-69)/12), per = osr/f;
             float width = art == Pizzicato ? 0.16f - 0.07f*vel - 0.05f*p.bright : art == SnapPizz ? 0.05f : 0.035f;
@@ -117,12 +121,11 @@ struct Voice {
     // called every 16 samples
     void control(const Params& p, float bend, float slide, float modWheel) {
         const Spec& s = spec(inst); const float dt = 16/sr, t = float(noteAge)/sr;
-        static const float low[NumInstruments] = { 55, 48, 36, 28 };
         float gt = 0.008f + 0.16f*p.glide*p.glide*4;
         pitch += (target-pitch)*(1-std::exp(-dt/gt*2.5f));
         drift += (rng.next()*0.9f*p.human-drift)*0.004f;
         wobble += (rng.next()*7.0f*p.human-wobble)*0.004f;
-        float vd = bowed ? std::min(1.f, p.vibDepth+modWheel) : p.vibDepth*0.5f;
+        float vd = bowed ? std::min(1.f, p.vibDepth+modWheel)*(art == Harmonic ? 0.3f : 1.f) : p.vibDepth*0.5f;
         float ramp = std::clamp((t-p.vibDelay)/0.4f, noteAge < age ? 0.35f : 0.f, 1.f); // slurred notes keep some vibrato
         vibPhase += dt*p.vibRate*(0.92f+0.14f*dyn+drift); if (vibPhase > 1) vibPhase -= 1;
         vibNow = std::sin(2*kPi*vibPhase)*ramp*vd*(0.55f+0.6f*dyn); // louder playing = wider vibrato
@@ -130,7 +133,7 @@ struct Voice {
         float f = 440*std::pow(2.f, (pitch+bend+vib+drift*0.5f-69)/12);
         if (bowed) { // the bow pulls very high notes slightly sharp; measured correction in cents
             static const float sharp[NumInstruments] = { 0.75f, 0.75f, 0.3f, 0.1f };
-            f *= std::pow(2.f, -std::max(0.f, pitch-low[inst]-29)*sharp[inst]/1200);
+            f *= std::pow(2.f, -std::max(0.f, pitch-kLow[inst]-29)*sharp[inst]/1200);
         }
         f = freq = std::clamp(f, 20.f, sr*0.12f);
 
@@ -138,11 +141,12 @@ struct Voice {
         if (art == Tasto) { beta *= 1.75f; bright -= 0.25f; }
         if (art == Ponticello) { beta *= 0.45f; bright += 0.35f; }
         // high positions: short string, so the bow sits relatively further from the bridge
-        high = std::clamp((pitch-low[inst]-9)/24, 0.f, 1.f);
+        high = std::clamp((pitch-kLow[inst]-9)/24, 0.f, 1.f);
         beta = std::clamp(beta*(1+0.75f*high), 0.035f+0.135f*high, 0.24f-0.08f*high);
+        if (art == Harmonic) bright -= 0.9f; // touching the node leaves only a few partials
         betaNow = beta; bright -= 0.22f*high;
         float fc = s.damp*std::pow(2.f, (bright-0.5f)*2.2f + (dyn-0.7f)*1.5f);
-        fc = std::clamp(std::max(fc, f*(bowed ? 2.2f : 7.0f)), 800.f, sr*0.45f);
+        fc = std::clamp(std::max(fc, f*(art == Harmonic ? 1.5f : bowed ? 2.2f : 7.0f)), 800.f, sr*0.45f);
         // quiet bowing radiates mostly the low partials; forte opens the sound up
         float tone = 1000*std::sqrt(s.hill/2500)*std::pow(2.f, dyn*4.1f+(bright-0.5f)*1.5f+vibNow*0.5f);
         toneK = 1-std::exp(-2*kPi*std::clamp(std::max(tone, f*1.6f), 200.f, sr*0.45f)/sr);
@@ -188,13 +192,17 @@ struct Voice {
             force += (F-force)*k; speed += (V*dir-speed)*std::max(k, 0.004f);
         }
         // dyn is a musical position, 0 = ppp .. 1 = fff, turned into decibels below
-        bool sustains = art <= Tremolo; float x = velocity;
+        bool sustains = !isShort(art); float x = velocity;
         if (sustains && wheel >= 0) x = wheel;                       // CC1 draws the hairpins
         else if (sustains && mpe) x += (press-x)*0.85f;              // per-note pressure
         else x += (1-x)*press;
         if (sustains && wheel < 0 && press <= 0) {                   // automatic swell on held notes
             float t = float(noteAge)/sr, up = std::min(1.f, t/0.9f), dn = std::clamp((t-1.1f)/2.4f, 0.f, 1.f);
             up = up*up*(3-2*up); dn = dn*dn*(3-2*dn); x += p.swell*(0.50f*up-0.24f-0.52f*dn)*(1-0.5f*std::abs(2*x-1));
+        }
+        if (art == FortePiano) { // loud attack, sudden drop; CC1 then shapes the quiet part
+            float t = float(age)/sr, quiet = wheel >= 0 ? wheel : 0.24f, loud = 0.72f+0.28f*velocity;
+            x = quiet+std::max(0.f, loud-quiet)*(t < 0.13f ? 1.f : std::exp(-(t-0.13f)*16));
         }
         x = std::clamp(x, 0.f, 1.f); dyn += (x-dyn)*std::min(1.f, 55/sr); if (age < 8) dyn = x;
         dip *= 1-28/sr;
@@ -205,6 +213,7 @@ struct Voice {
         float fr = std::clamp(p.pressure+(dyn-0.7f)*0.3f, 0.f, 1.f);
         if (art == Ponticello) fr *= 0.6f+0.4f*high;
         fr = std::max(fr, 0.12f+0.68f*high); // minimum bow force rises with pitch
+        if (art == Harmonic) fr = std::max(fr, 0.7f);
         // far from the bridge too much force halves the pitch, so ease off there
         fr = std::clamp(fr-5*std::max(0.f, betaNow-0.14f), 0.f, 1.f);
         const float slope = 1.5f-0.6f*fr, contact = std::min(1.f, force);
@@ -221,7 +230,7 @@ struct Voice {
             if (bowed) {
                 noiseZ += (rng.next()-noiseZ)*0.35f;
                 float dv = vb - (fromBridge+fromNut);
-                dv += noiseZ*p.noise*(0.16f-0.09f*dyn)*std::abs(speed)*(art == Ponticello ? 2.f : 1.f);
+                dv += noiseZ*p.noise*(0.16f-0.09f*dyn)*(art == Harmonic ? 1.2f : 1.f)*std::abs(speed)*(art == Ponticello ? 2.f : 1.f);
                 float x = std::abs(dv)*slope+0.75f; x *= x;
                 inj = dv*std::clamp(1/(x*x), 0.01f, 0.98f)*contact;
             } else if (plPos < plLen) {
@@ -233,9 +242,9 @@ struct Voice {
             out = lp2.tick(lp1.tick(in));
         }
         if (snap > 0) { --snap; out += rng.next()*0.35f*float(snap)/(sr*0.012f); }
-        dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ*ampZ*(bowed ? 1.f : 1.8f);
+        dc = out-dcx+0.9995f*dc; dcx = out; toneZ += (dc-toneZ)*toneK; out = toneZ*ampZ*(bowed ? 1.f : 1.1f*std::pow(2.f, std::clamp((float(note)-kLow[inst]-10)/16, 0.f, 1.4f)));
         ++age; ++noteAge; level += (std::abs(out)-level)*0.0008f;
-        if (age > int(sr*0.15f) && level < 2e-5f && (!held || !bowed || art >= Martele)) { kill(); }
+        if (age > int(sr*0.15f) && level < 2e-5f && (!held || isShort(art))) { kill(); }
         return out;
     }
 };
@@ -295,6 +304,7 @@ public:
         i = std::clamp(i, 0, NumInstruments-1); if (i == p.instrument) return;
         allOff(true); p.instrument = i; body[i].prepare(i, sr);
     }
+    void setDivisi(bool on) { if (on != p.divisi) { allOff(true); p.divisi = on; } }
     void midi(const uint8_t* m, int size) {
         if (size < 2) return;
         int st = m[0] & 0xF0, ch = m[0] & 15, a = m[1] & 127, b = size > 2 ? m[2] & 127 : 0;
@@ -310,21 +320,28 @@ public:
         }
     }
     void render(float* L, float* R, int n) {
-        const float g = std::pow(10.f, p.gainDb/20)*spec(p.instrument).gain*1.35f; if (gain < 0) gain = g;
+        static const float pan[NumInstruments] = { -0.42f, -0.14f, 0.16f, 0.38f };
+        const float g = std::pow(10.f, p.gainDb/20)*1.35f*(p.divisi ? 0.62f : 1.f); if (gain < 0) gain = g;
         for (int i = 0; i < n; ++i) {
-            bool ctl = (phase++ & 15) == 0; float x = 0;
+            bool ctl = (phase++ & 15) == 0; float bus[NumInstruments] {};
             for (auto& q : v) if (q.active) {
                 int c = q.channel; bool member = p.mpe && c > 0;
                 if (ctl || !q.warm) q.control(p, bend[c]*(p.mpe ? (member ? 48.f : 2.f) : p.bendRange) + (member ? bend[0]*2 : 0.f),
                                  slide[c], std::max(mod[c], member ? mod[0] : 0.f));
-                x += q.tick(p, press[c], expr[c]*(member ? expr[0] : 1.f), member && wheel[c] < 0 ? wheel[0] : wheel[c], member);
+                tail[q.inst] = int(sr); // keep that body ringing for a second after its last note
+                bus[q.inst] += q.tick(p, press[c], expr[c]*(member ? expr[0] : 1.f), member && wheel[c] < 0 ? wheel[0] : wheel[c], member);
             }
-            float l, r, a, b; body[p.instrument].tick(x, p.body, l, r);
+            float l = 0, r = 0, a, b;
+            for (int k = 0; k < NumInstruments; ++k) if (tail[k] > 0) {
+                --tail[k]; body[k].tick(bus[k], p.body, a, b);
+                float w = p.divisi ? pan[k] : 0.f; l += a*(1-w); r += b*(1+w);
+            }
             gain += (g-gain)*0.002f; l *= gain; r *= gain;
             reverb.tick((l+r)*0.5f, a, b); l += a*p.reverb*1.3f; r += b*p.reverb*1.3f;
             L[i] = soft(l); R[i] = soft(r);
         }
     }
+    int instrumentFor(int note) const { for (auto& q : v) if (q.active && q.held && q.note == note) return q.inst; return -1; }
     int activeVoices() const { int n = 0; for (auto& q : v) n += q.active; return n; }
     void allOff(bool now) { held.clear(); for (auto& q : v) { q.held = q.sustained = false; if (now) q.kill(); } }
 private:
@@ -334,11 +351,11 @@ private:
         void push(int ch, int note) { remove(ch, note); if (n == 32) { for (int i = 1; i < 32; ++i) k[i-1] = k[i]; --n; } k[n++] = { ch, note }; } } held;
     std::array<Voice, kVoices> v; Body body[NumInstruments]; Reverb reverb;
     float bend[16] {}, press[16] {}, slide[16] {}, mod[16] {}, expr[16] {}, wheel[16] {}; bool sus[16] {};
-    float sr = 48000, gain = -1; uint64_t clock = 0; uint32_t phase = 0;
+    int tail[NumInstruments] {}; float sr = 48000, gain = -1; uint64_t clock = 0; uint32_t phase = 0;
 
     static float soft(float x) { float a = std::abs(x); if (a < 0.7f) return x; return std::copysign(0.7f+0.29f*std::tanh((a-0.7f)/0.29f), x); }
     void resetControllers() { for (int i = 0; i < 16; ++i) { bend[i] = press[i] = slide[i] = mod[i] = 0; expr[i] = 1; wheel[i] = -1; sus[i] = false; } }
-    bool mono() const { return p.legato && !p.mpe && p.articulation <= Ponticello; }
+    bool mono() const { return p.legato && !p.mpe && !p.divisi && !isShort(p.articulation) && p.articulation != Tremolo && p.articulation != FortePiano; }
     void noteOn(int ch, int note, float vel) {
         if (note >= kFirstKeyswitch && note < kFirstKeyswitch+NumArticulations) { p.articulation = note-kFirstKeyswitch; return; }
         held.push(ch, note);
@@ -351,7 +368,34 @@ private:
         for (auto& q : v) if (q.active && q.note == note && q.channel == ch) best = &q;
         if (!best) for (auto& q : v) if (!q.active) { best = &q; break; }
         if (!best) for (auto& q : v) if (!best || (q.held < best->held) || (q.held == best->held && q.stamp < best->stamp)) best = &q;
-        best->start(note, ch, vel, p, ++clock);
+        best->start(note, ch, vel, p, ++clock, p.instrument);
+        if (p.divisi) assign();
+    }
+    // Divisi: choose who plays what. Notes struck within 35 ms count as one chord and may still
+    // change hands; anything already sounding keeps its player.
+    void assign() {
+        Voice* fresh[kVoices]; Voice* fixed[kVoices]; int nf = 0, nx = 0;
+        for (auto& q : v) if (q.active && q.held) { if (float(q.age) < 0.035f*sr) fresh[nf++] = &q; else fixed[nx++] = &q; }
+        for (int i = 1; i < nf; ++i) for (int j = i; j > 0 && fresh[j]->note > fresh[j-1]->note; --j) std::swap(fresh[j], fresh[j-1]);
+        static const float centre[NumInstruments] = { 76, 65, 53, 40 }, top[NumInstruments] = { 100, 88, 79, 67 };
+        for (int from = 0; from < nf; from += 4) {
+            const int k = std::min(4, nf-from); int bestCode = 0; float bestCost = 1e9f;
+            for (int code = 0; code < (1 << (2*k)); ++code) {
+                float cost = 0; int used[NumInstruments] {};
+                for (int i = 0; i < nx; ++i) ++used[fixed[i]->inst];
+                for (int i = 0; i < k; ++i) {
+                    const int in = (code >> (2*i)) & 3, note = fresh[from+i]->note; const float nt = float(note);
+                    cost += std::abs(nt-centre[in]) + (nt < kLow[in] ? 400.f : 0.f) + (nt > top[in] ? 30.f : 0.f) + 250.f*float(used[in]++);
+                    if (i > 0 && in < ((code >> (2*i-2)) & 3)) cost += 300; // keep score order
+                    for (int j = 0; j < nx; ++j) if ((fixed[j]->note-note)*(in-fixed[j]->inst) < 0) cost += 60;
+                }
+                if (cost < bestCost) { bestCost = cost; bestCode = code; }
+            }
+            for (int i = 0; i < k; ++i) {
+                Voice& q = *fresh[from+i]; const int in = (bestCode >> (2*i)) & 3;
+                if (q.inst != in) { const int n = q.note, c = q.channel; const float ve = q.velocity; const uint64_t st = q.stamp; q.kill(); q.start(n, c, ve, p, st, in); }
+            }
+        }
     }
     void noteOff(int ch, int note) {
         held.remove(ch, note);

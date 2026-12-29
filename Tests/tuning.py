@@ -1,11 +1,11 @@
-# Plays 4050 combinations of instrument, bowing and note; fails if any is over 25 cents off.
+# Plays 5400 combinations of instrument, bowing and note; fails if any is over 25 cents off.
 # Usage: python3 tuning.py ./render
 import subprocess,tempfile,os,numpy as np,sys
 from pitch import cents
 S=os.path.join(tempfile.mkdtemp(),"o.f32");tot=0;bad=[]
 R=[(55,97),(48,88),(36,77),(28,63)]
 for i in range(4):
-  for art in (0,1,2):
+  for art in (0,1,2,10):
     for pr,vel in ((0,25),(.2,45),(.5,100),(.8,120),(1,127)):
       for pos in (0,.2,.5,.8,1):
         for n in range(R[i][0],R[i][1],3):

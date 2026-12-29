@@ -50,9 +50,12 @@ JavorEditor::JavorEditor(JavorProcessor& p)
         k.link = std::make_unique<APVTS::SliderAttachment>(proc.state, kItems[i].id, k.slider);
         k.slider.setNumDecimalPlacesToDisplay(2);
     }
-    addAndMakeVisible(legato); addAndMakeVisible(mpe);
+    addAndMakeVisible(legato); addAndMakeVisible(mpe); addAndMakeVisible(divisi);
+    divisi.setTooltip("Chords are shared between violin, viola, cello and bass");
+    divisi.onStateChange = [this] { const bool on = divisi.getToggleState(); for (auto* b : instruments.buttons) b->setEnabled(!on); legato.setEnabled(!on); };
     legatoLink = std::make_unique<APVTS::ButtonAttachment>(proc.state, "legato", legato);
     mpeLink = std::make_unique<APVTS::ButtonAttachment>(proc.state, "mpe", mpe);
+    divisiLink = std::make_unique<APVTS::ButtonAttachment>(proc.state, "divisi", divisi);
     bend.setSliderStyle(juce::Slider::IncDecButtons);
     bend.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 24);
     bendLabel.setText("Bend range", juce::dontSendNotification);
@@ -75,14 +78,14 @@ void JavorEditor::paint(juce::Graphics& g) {
 void JavorEditor::resized() {
     auto r = getLocalBounds().reduced(20, 12);
     auto top = r.removeFromTop(36);
-    top.removeFromLeft(330);
-    legato.setBounds(top.removeFromLeft(100)); mpe.setBounds(top.removeFromLeft(90));
+    top.removeFromLeft(300);
+    divisi.setBounds(top.removeFromLeft(100)); legato.setBounds(top.removeFromLeft(100)); mpe.setBounds(top.removeFromLeft(90));
     bendLabel.setBounds(top.removeFromLeft(110)); bend.setBounds(top.removeFromLeft(110).reduced(0, 5));
     auto row = [](juce::Rectangle<int> a, juce::OwnedArray<juce::TextButton>& b, int from, int n) {
         const int w = a.getWidth()/n; for (int i = 0; i < n; ++i) b[from+i]->setBounds(a.removeFromLeft(w).reduced(3)); };
     r.removeFromTop(8); row(r.removeFromTop(48), instruments.buttons, 0, 4);
-    r.removeFromTop(6); row(r.removeFromTop(34), articulations.buttons, 0, 5);
-    row(r.removeFromTop(34), articulations.buttons, 5, 5);
+    r.removeFromTop(6); row(r.removeFromTop(34), articulations.buttons, 0, 6);
+    row(r.removeFromTop(34), articulations.buttons, 6, 6);
     keys.setBounds(r.removeFromBottom(84)); r.removeFromBottom(10); r.removeFromTop(10);
     const int h = r.getHeight()/2, w = r.getWidth()/8;
     for (size_t i = 0; i < knobs.size(); ++i) {

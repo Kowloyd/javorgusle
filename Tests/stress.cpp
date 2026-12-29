@@ -13,8 +13,8 @@ int main() {
     for (double sr : { 44100., 48000., 96000., 192000. }) {
         Engine e; e.prepare(sr);
         for (int i = 0; i < 6000; ++i) {
-            if (rand()%60 == 0) e.setInstrument(rand()%4);
-            if (rand()%8 == 0) { auto& p = e.p; p.articulation = rand()%10; p.dynamics = u(); p.pressure = u(); p.position = u(); p.attack = u(); p.release = u();
+            if (rand()%60 == 0) { e.setInstrument(rand()%4); e.setDivisi(rand()&1); }
+            if (rand()%8 == 0) { auto& p = e.p; p.articulation = rand()%NumArticulations; p.dynamics = u(); p.pressure = u(); p.position = u(); p.attack = u(); p.release = u();
                 p.bright = u(); p.noise = u(); p.vibDepth = u(); p.vibRate = 3+5*u(); p.reverb = u(); p.body = u(); p.legato = rand()&1; p.mpe = rand()&1; }
             for (int k = rand()%4; k--;) { int ch = rand()%4, t = rand()%7;
                 if (t < 3) send(e, 0x90|ch, rand()%128, rand()%128); else if (t < 5) send(e, 0x80|ch, rand()%128, 0);
@@ -31,6 +31,17 @@ int main() {
       Engine f; f.p.legato = false; f.prepare(48000); send(f,0x90,60,100); send(f,0x90,64,100); f.render(L,R,512); check(f.activeVoices() == 2, "poly mode uses two strings");
       Engine g; g.p.mpe = true; g.prepare(48000); send(g,0x91,60,100); send(g,0x92,60,100); g.render(L,R,512); check(g.activeVoices() == 2, "MPE same note on two channels");
       Engine k; k.prepare(48000); send(k,0x90,kFirstKeyswitch+7,100); k.render(L,R,64); check(k.p.articulation == Pizzicato && k.activeVoices() == 0, "keyswitch selects articulation silently"); }
+    { auto chord = [&](std::vector<int> notes, std::vector<int> want, int gap, const char* name) {
+          Engine d; d.p.divisi = true; d.prepare(48000); for (int n : notes) { send(d,0x90,n,100); if (gap) d.render(L,R,gap); }
+          d.render(L,R,512); bool ok = true; for (size_t i = 0; i < notes.size(); ++i) ok &= d.instrumentFor(notes[i]) == want[i]; check(ok, name); return d; };
+      chord({76,67,60,48}, {Violin,Viola,Cello,Bass}, 0, "divisi: open chord, one instrument per voice");
+      chord({38,53,62,74}, {Bass,Cello,Viola,Violin}, 300, "divisi: rolled chord from the bottom");
+      chord({72,67,64,60}, {Violin,Viola,Cello,Bass}, 300, "divisi: close chord");
+      chord({81}, {Violin}, 0, "divisi: single high note"); chord({31}, {Bass}, 0, "divisi: single low note");
+      Engine d = chord({74,62,53,38}, {Violin,Viola,Cello,Bass}, 0, "divisi: before voice change");
+      for (int i = 0; i < 20; ++i) d.render(L,R,512);
+      send(d,0x80,62,0); send(d,0x90,64,100); d.render(L,R,512);
+      check(d.instrumentFor(64) == Viola && d.instrumentFor(74) == Violin, "divisi: moving inner voice stays with the viola"); }
     for (int voices : { 1, 12 }) { Engine e; e.p.legato = false; e.prepare(48000); for (int i = 0; i < voices; ++i) send(e,0x90,55+i*2,100);
         auto t = std::chrono::steady_clock::now(); for (int i = 0; i < 48000*10/512; ++i) e.render(L,R,512);
         printf("CPU %2d voices: %.1f%% of one core\n", voices, 10*std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count()); }

@@ -13,7 +13,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout JavorProcessor::layout() {
             AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return String(v, 2); }))); };
     l.add(std::make_unique<AudioParameterChoice>(ParameterID { "instrument", 1 }, "Instrument", StringArray { "Violin", "Viola", "Cello", "Double Bass" }, 0));
     l.add(std::make_unique<AudioParameterChoice>(ParameterID { "articulation", 1 }, "Articulation",
-        StringArray { "Arco", "Sul tasto", "Sul ponticello", "Tremolo", "Martele", "Staccato", "Spiccato", "Pizzicato", "Snap pizz", "Col legno" }, 0));
+        StringArray { "Arco", "Sul tasto", "Sul ponticello", "Tremolo", "Martele", "Staccato", "Spiccato", "Pizzicato", "Snap pizz", "Col legno", "Harmonics", "Fortepiano" }, 0));
     add("dynamics", "Dynamic range", 0, 1, 0.7f); add("swell", "Swell", 0, 1, 0.5f); add("human", "Humanise", 0, 1, 0.5f);   add("pressure", "Bow pressure", 0, 1, 0.5f);
     add("position", "Bow position", 0, 1, 0.5f); add("attack", "Attack", 0, 1, 0.25f);
     add("release", "Release", 0, 1, 0.3f);     add("glide", "Glide", 0, 1, 0.15f);
@@ -22,6 +22,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout JavorProcessor::layout() {
     add("noise", "Bow noise", 0, 1, 0.3f);     add("body", "Body", 0, 1, 0.8f);
     add("reverb", "Reverb", 0, 1, 0.25f);      add("gain", "Output (dB)", -24, 12, 0);
     l.add(std::make_unique<AudioParameterBool>(ParameterID { "legato", 1 }, "Legato", true));
+    l.add(std::make_unique<AudioParameterBool>(ParameterID { "divisi", 1 }, "Divisi", false));
     l.add(std::make_unique<AudioParameterBool>(ParameterID { "mpe", 1 }, "MPE", false));
     l.add(std::make_unique<AudioParameterInt>(ParameterID { "bend", 1 }, "Bend range", 1, 24, 2));
     return l;
@@ -35,6 +36,7 @@ void JavorProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuf
     keyboard.processNextMidiBuffer(midi, 0, total, true);
     if (audio.getNumChannels() < 2) { audio.clear(); return; }
 
+    engine.setDivisi(value("divisi") > 0.5f);
     engine.setInstrument(int(value("instrument")));
     auto& p = engine.p;
     const int art = int(value("articulation"));
